@@ -6,7 +6,7 @@ import { DEMO_SPECS, demoFrame } from '../shell/demo';
 import { handleKey } from '../shell/keys';
 import { idleFrac } from './IdleBar';
 import LiveScreen from './index';
-import { COLUMNS, fitTiles, GROUPS, groupShown, MAX_SCALE, SWITCHES, tilesFor, unplacedChannels } from './layout';
+import { COLUMNS, fitTiles, GROUPS, groupShown, MAX_SCALE, MIN_SCALE, SWITCHES, tilesFor, unplacedChannels } from './layout';
 import { unmappedAddrs } from './RawDrawer';
 
 function feed(t = 5, omit: string[] = [], stale: string[] = []) {
@@ -61,8 +61,8 @@ describe('F1 Live layout', () => {
     expect(tall.scale).toBeGreaterThan(1.5);
     // 3 tiles in a wide, short box stay in one row
     expect(fitTiles(3, 420, 100, 6).cols).toBe(3);
-    // too little room: scale 1 (the group scrolls)
-    expect(fitTiles(9, 300, 100, 6).scale).toBe(1);
+    // too little room: the smallest scale (then the group scrolls)
+    expect(fitTiles(9, 300, 100, 6).scale).toBe(MIN_SCALE);
     // one tile in a huge box does not grow without limit
     expect(fitTiles(1, 2000, 2000, 6).scale).toBe(MAX_SCALE);
   });

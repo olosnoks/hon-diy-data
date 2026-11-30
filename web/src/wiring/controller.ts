@@ -71,6 +71,8 @@ export interface ControllerOptions {
   ecuPort?: () => string;
   /** Publish to the session store at most this often (Hz, default 10). */
   publishHz?: number;
+  /** The address map a fresh install starts from (default: the generic shipped one). */
+  shippedMap?: string;
   /** The storage limits (Setup > Files > Storage): applied at start-up and whenever a recording stops. null = none. */
   retention?: () => RetentionPolicy | null;
   /** This device's own GPS receiver (the Android app on the car radio); none in a browser. */
@@ -160,7 +162,7 @@ export class AppController {
   private gpsShownAt = -Infinity;
 
   constructor(readonly opts: ControllerOptions) {
-    this.maps = new MapStore(opts.files);
+    this.maps = new MapStore(opts.files, undefined, opts.shippedMap);
     this.clock = opts.clock ?? REAL;
     this.wallNow = opts.wallNow ?? (() => Date.now() / 1000);
   }

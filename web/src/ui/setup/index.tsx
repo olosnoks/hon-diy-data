@@ -15,6 +15,7 @@ import { DARKER, DRACULA, FONTS, type Theme } from '../theme';
 import { useTheme as useShellTheme } from '../shell/useTheme';
 import { Button, Card, Check, downloadFile, mono, Note, readFileAsBytes, Select, Tabs, ThemeContext, useTheme } from '../bytes/controls';
 import { SHIPPED_MAP } from '../bytes/deps';
+import { CAR_MAP_TEXT } from '../../core/addressmap/car-map';
 import { tryParse } from '../bytes/MapView';
 import { validateMap } from '../bytes/model/mapdoc';
 import { AlarmsTab, type AlarmSource } from './AlarmsTab';
@@ -239,7 +240,8 @@ function FilesTab(props: { store: DriveStore | null; storage: StorageControl | n
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Button onClick={() => downloadFile('addressmap.toml', props.mapText, 'text/plain')}>Export addressmap.toml</Button>
           <Button onClick={() => mapInput.current?.click()}>Load a map file…</Button>
-          <Button onClick={() => void loadMap(undefined, SHIPPED_MAP)}>Back to the shipped map</Button>
+          <Button onClick={() => void loadMap(undefined, CAR_MAP_TEXT)}>Back to the shipped car map</Button>
+          <Button onClick={() => void loadMap(undefined, SHIPPED_MAP)}>Generic first-guess map</Button>
           <input ref={mapInput} type="file" hidden accept=".toml" aria-label="map file to load" onChange={(e) => { void loadMap(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
         <Note>Edit the map on F7 Bytes &gt; Address map. A map is checked before it is used; the version hash goes into every drive and the CYD compares it.</Note>

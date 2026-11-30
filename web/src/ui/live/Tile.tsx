@@ -25,8 +25,10 @@ export const Tile = memo(function Tile({ def }: { def: TileDef }) {
   const note = useSession((s) => (typeof def.note === 'function' ? def.note(s) : def.note ?? ''));
   const noteWarn = useSession((s) => (typeof def.noteWarn === 'function' ? def.noteWarn(s) : !!def.noteWarn));
   const shown = useSession(useShallow((s) => (def.display ? def.display(s) : undefined)));
-  const compact = useCompact();
-  const scale = useTileScale();          // the value grows with the tile, the small text half as fast
+  const scale = useTileScale();
+  // a crowded group (scale under 1) uses the tight metrics a short screen does
+  const compact = useCompact() || scale < 1;
+  const base = useCompact() ? 19 : 24;          // the value grows with the tile, the small text half as fast
   const small = 1 + (scale - 1) * 0.5;
 
   const derived = def.display !== undefined;
@@ -68,7 +70,7 @@ export const Tile = memo(function Tile({ def }: { def: TileDef }) {
       </div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, minWidth: 0, flexShrink: 0 }}>
         <span data-testid={`value-${def.name}`}
-          style={{ fontFamily: FONTS.mono, fontSize: (compact ? 19 : 24) * scale, fontWeight: 700, lineHeight: compact ? 1.05 : 1.1, whiteSpace: 'nowrap' }}>
+          style={{ fontFamily: FONTS.mono, fontSize: base * scale, fontWeight: 700, lineHeight: compact ? 1.05 : 1.1, whiteSpace: 'nowrap' }}>
           {text}
         </span>
         {unit && !stale && <span style={{ fontSize: 11.5 * small, fontWeight: 600, color: ink2 }}>{unit}</span>}

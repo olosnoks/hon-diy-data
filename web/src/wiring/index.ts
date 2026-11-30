@@ -7,6 +7,7 @@
 import { setExprCompiler } from '../core/analysis/filters';
 import { TransportPort } from '../core/cyd/port';
 import { compileExpr } from '../core/expr';
+import { CAR_MAP_TEXT } from '../core/addressmap';
 import type { DriveStore, PortInfo, Transport } from '../core/types';
 import { capabilities, getFileStore, getTransportPicker } from '../platform';
 import { getDeviceGps } from '../platform/nativegps';
@@ -183,6 +184,7 @@ export async function startApp(): Promise<AppController> {
     files: getFileStore(),
     picker: getTransportPicker(),
     deviceGps: getDeviceGps(),
+    shippedMap: CAR_MAP_TEXT,
     retention: () => storageRetention(),
     protocol: () => cableSettings().protocol,
     baud: () => cableSettings().baud,

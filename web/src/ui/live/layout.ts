@@ -228,7 +228,7 @@ export function unplacedChannels(channels: Ctx['channels']): string[] {
 }
 
 /** The groups down each of the three screen columns. */
-export const COLUMNS: string[][] = [['engine'], ['idle', 'ignition', 'electrical'], ['fuel', 'cyd']];
+export const COLUMNS: string[][] = [['engine', 'electrical'], ['idle', 'ignition'], ['fuel', 'cyd']];
 
 const CYD_CHANNELS = ['gps_speed', 'gear', 'trip'];
 
@@ -243,20 +243,22 @@ export function groupShown(group: GroupDef, s: Pick<Ctx, 'channels' | 'cyd'>): b
 
 /** The share of its column's height a group asks for. */
 export function groupWeight(group: GroupDef, tiles: number): number {
-  return Math.max(1, Math.ceil(tiles / 3)) + (group.idleBar ? 0.6 : 0) + 0.3;
+  return Math.max(1, tiles) / 3 + (group.idleBar ? 0.8 : 0) + 0.4;
 }
 
 /** A tile's size at scale 1, in design pixels (label, value, sparkline, note). */
 export const TILE_BASE = { w: 132, h: 86 };
 export const TILE_BASE_COMPACT = { w: 120, h: 62 };
 export const MAX_SCALE = 2.4;
+/** A crowded group draws its tiles this much smaller before it starts to scroll. */
+export const MIN_SCALE = 0.72;
 
 export interface TileFit { cols: number; rows: number; scale: number }
 
 /**
  * Tile columns and text scale for n tiles in a w x h box: the column count
- * (1 to 4) whose tiles can be drawn largest. Scale 1 is the smallest drawn
- * (then the group scrolls). No room known (w or h 0): three columns, scale 1.
+ * (1 to 4) whose tiles can be drawn largest, between MIN_SCALE (then the
+ * group scrolls) and MAX_SCALE. No room known (w or h 0): three columns, scale 1.
  */
 export function fitTiles(n: number, w: number, h: number, gap: number, compact = false): TileFit {
   const base = compact ? TILE_BASE_COMPACT : TILE_BASE;
@@ -267,10 +269,23 @@ export function fitTiles(n: number, w: number, h: number, gap: number, compact =
     const scale = Math.min((w - gap * (cols - 1)) / cols / base.w, (h - gap * (rows - 1)) / rows / base.h);
     if (scale > best.scale + 1e-6) best = { cols, rows, scale };
   }
-  return { ...best, scale: Math.min(MAX_SCALE, Math.max(1, best.scale)) };
+  return { ...best, scale: Math.min(MAX_SCALE, Math.max(MIN_SCALE, best.scale)) };
 }
 
-/** No extra switches: the strip is the table's (others go to the Raw drawer). */
-export function extraSwitches(_channels: Ctx['channels']): { name: string; label: string }[] {
-  return [];
+const isFlagSpec = (spec: Ctx['channels'][string]['spec']): boolean => spec.kind === 'flag';
+
+/** Flags the map has that the table's strip does not name: added after it, so every flag is on screen. */
+export function extraSwitches(channels: Ctx['channels']): { name: string; label: string }[] {
+  return unplacedChannels(channels).filter((n) => isFlagSpec(channels[n]!.spec)).map((n) => ({ name: n, label: channels[n]!.spec.label || n }));
+}
+
+/** Every other value the map has (raw bytes still to be identified, the smoothed copies): the
+ *  "other" band under the groups, so nothing the ECU sends is off screen. Map order. */
+export function otherChannels(channels: Ctx['channels']): string[] {
+  return Object.keys(channels).filter((n) => !PLACED.has(n) && !isFlagSpec(channels[n]!.spec));
+}
+
+/** A raw channel's label is its address ("Raw 0x2B" -> "0x2B"); others keep theirs. */
+export function shortLabel(label: string): string {
+  return label.replace(/^Raw\s+(?=0x)/i, '');
 }

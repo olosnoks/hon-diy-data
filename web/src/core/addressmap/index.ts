@@ -18,6 +18,7 @@ export * from './groups';
 export { DEFAULT_FRAMING, PROTOCOL_KEYS, REPLY_OVERHEAD, REQUEST_BYTES, parseHex, toHex, withOverrides } from './framing';
 export type { MapFraming } from './framing';
 export { DEFAULT_MAP_TEXT } from './default-map';
+export { CAR_MAP_TEXT } from './car-map';
 export * as status from './mapping/status';
 export * as find from './mapping/find';
 

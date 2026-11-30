@@ -23,8 +23,8 @@
     "path": "C:/Users/skons/.hondalog-keys/hondalog-release.jks",
     "alias": "hondalog"
   },
-  "appVersionName": "0.2.2",
-  "appVersionCode": 202,
+  "appVersionName": "0.2.3",
+  "appVersionCode": 203,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
   "fallbackType": "customtabs",
@@ -37,5 +37,5 @@
   "fingerprints": [],
   "additionalTrustedOrigins": [],
   "retainedBundles": [],
-  "appVersion": "0.2.2"
+  "appVersion": "0.2.3"
 }

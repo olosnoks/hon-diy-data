@@ -6,7 +6,7 @@
  * whatever the map has; a group with nothing to show (the CYD's with no CYD)
  * is left out.
  */
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { CompactContext, TileScaleContext, useCompact } from './compact';
 import { useSession } from '../../core/session';
@@ -14,7 +14,9 @@ import { FONTS } from '../theme';
 import { COMPACT_BELOW, useStageSize } from '../shell/Stage';
 import { useTheme } from '../shell/useTheme';
 import { IdleBar } from './IdleBar';
-import { COLUMNS, extraSwitches, fitTiles, GROUPS, groupShown, groupWeight, SWITCHES, tilesFor, type GroupDef } from './layout';
+import { COLUMNS, extraSwitches, fitTiles, GROUPS, groupShown, groupWeight, otherChannels, shortLabel, SWITCHES, tilesFor, type GroupDef } from './layout';
+import { hatch, VerifiedMark } from './marks';
+import { formatValue, isVerified, unitsOf } from '../shell/format';
 import { RAW_PANEL, RawDrawer, unmappedAddrs } from './RawDrawer';
 import { Tile } from './Tile';
 
@@ -66,6 +68,44 @@ function Group({ group }: { group: GroupDef }) {
   );
 }
 
+/** One value of the "other" band: label over value, no sparkline (there are dozens). */
+const MiniTile = memo(function MiniTile({ name }: { name: string }) {
+  const t = useTheme();
+  const st = useSession((s) => s.channels[name]);
+  const units = useSession((s) => s.units);
+  if (!st) return null;
+  const stale = !st.fresh || st.value === null;
+  const unit = unitsOf(st.spec, units);
+  return (
+    <div data-testid={`mini-${name}`} data-stale={stale || undefined} title={`${st.spec.label || name}${isVerified(st.spec) ? '' : ' (unverified)'}`}
+      style={{ border: `1px solid ${t.line}`, padding: '2px 5px', minWidth: 0, background: stale ? hatch(t.panel, t.sunk) : 'transparent' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 700, color: t.fg2, whiteSpace: 'nowrap', overflow: 'hidden' }}>
+        <VerifiedMark verified={isVerified(st.spec)} size={7} okColor={t.ok} unvColor={t.unverified} />
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{shortLabel(st.spec.label || name)}</span>
+      </div>
+      <div style={{ fontFamily: FONTS.mono, fontSize: 15, fontWeight: 700, lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden' }}>
+        {formatValue(st, units)}{unit && !stale ? <span style={{ fontFamily: FONTS.sans, fontSize: 10, fontWeight: 600, color: t.fg2 }}> {unit}</span> : null}
+      </div>
+    </div>
+  );
+});
+
+/** Everything else the map reads, in one band: raw bytes not yet identified and the smoothed copies. */
+function OtherBand({ names, compact }: { names: string[]; compact: boolean }) {
+  const t = useTheme();
+  return (
+    <section aria-label="OTHER ECU DATA" style={{ flexShrink: 0, margin: compact ? '0 6px 6px' : '0 8px 8px', border: `2px solid ${t.rule}`, display: 'flex', flexDirection: 'column', maxHeight: '34%', minHeight: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '2px 8px', borderBottom: `1px solid ${t.rule}`, flexShrink: 0 }}>
+        <h2 style={{ margin: 0, fontSize: 12, fontWeight: 800, letterSpacing: '0.06em' }}>OTHER ECU DATA</h2>
+        <span style={{ fontSize: 11.5, color: t.fg2, fontWeight: 600 }}>{names.length} more values the map reads: raw bytes not identified yet, and worked-out copies</span>
+      </div>
+      <div data-testid="other-band" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(78px, 1fr))', gap: 3, padding: '4px 6px', overflowY: 'auto', minHeight: 0 }}>
+        {names.map((n) => <MiniTile key={n} name={n} />)}
+      </div>
+    </section>
+  );
+}
+
 function Switch({ name, label }: { name: string; label: string }) {
   const t = useTheme();
   const st = useSession((s) => s.channels[name]);
@@ -97,6 +137,7 @@ export default function LiveScreen() {
   const open = panel === RAW_PANEL;
   const compact = useStageSize().height < COMPACT_BELOW;
   const shown = useSession(useShallow((s) => GROUPS.filter((g) => groupShown(g, s)).map((g) => g.id)));
+  const others = useSession(useShallow((s) => otherChannels(s.channels)));
   const columns = COLUMNS.map((ids) => ids.filter((id) => shown.includes(id))).filter((ids) => ids.length > 0);
   return (
     <CompactContext.Provider value={compact}>
@@ -108,6 +149,7 @@ export default function LiveScreen() {
           </div>
         ))}
       </div>
+      {others.length > 0 && <OtherBand names={others} compact={compact} />}
       <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: compact ? '0 6px 6px 6px' : '0 8px 8px 8px', flexWrap: 'wrap' }}>
         <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.06em', marginRight: 4 }}>SWITCHES</span>
         {switches.map((s) => <Switch key={s.name} name={s.name} label={s.label} />)}

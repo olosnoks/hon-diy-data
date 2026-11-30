@@ -9,6 +9,17 @@ against the simulators and the host builds of the firmware cores.
 
 ## Unreleased
 
+### Version 0.2.3
+
+- **The web and Android apps start from the car map.** The P2P map worked out on the car (p2p-guess-7, #8f3b481ce1dd, 59
+  channels: the laptop's `~/.config/hondalog/addressmap.toml`) is bundled as `web/src/core/addressmap/car-map.ts`. A fresh
+  install uses it, and a stored map that is still the untouched generic default (p2p-guess-2, 27 channels) is replaced by
+  it on start-up; a map the owner edited or loaded is never touched. Setup > Files has "Back to the shipped car map" and
+  "Generic first-guess map". The Python default and the web's `default-map.ts` are unchanged.
+- **F1 Live shows every channel the map has.** Under the groups an **OTHER ECU DATA** band lists every value no group
+  names (the raw bytes not identified yet, the smoothed copies) as small label-and-value tiles, and flags the switches
+  strip does not name are added to it. Electrical moved under Engine so the three columns carry about the same; a crowded
+  group draws its tiles down to 0.72x before it scrolls, so no tile is cut off at 1280x720 with the 59-channel map.
 ### Version 0.2.2
 
 - **The Android app uses the head unit's GPS.** `GpsBridge.java` reads the radio's GPS receiver once a second (GPS
