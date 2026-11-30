@@ -12,6 +12,8 @@ import { Button, Card, mono, Note, useTheme } from '../bytes/controls';
 
 export const REPO = 'olosnoks/hon-diy-data';
 export const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
+/** The newest Android APK, also hosted next to the web app (scripts/release/deploy-pages.ps1 -Apk). */
+export const SITE_APK = 'https://olosnoks.github.io/hon-diy-data/hondalog-android.apk';
 const API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
 const CACHE_KEY = 'hondalog.latestRelease';
 
@@ -188,6 +190,7 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; u
           {sums && <> · <a href={sums.browser_download_url} target="_blank" rel="noopener noreferrer" style={link}>SHA256SUMS</a></>}
           {flash && <> · <a href={flash.browser_download_url} target="_blank" rel="noopener noreferrer" style={link}>CYD flashing steps</a></>}
           {' · '}<a href={`https://github.com/${REPO}/releases`} target="_blank" rel="noopener noreferrer" style={link}>all releases</a>
+          {' · '}<a href={SITE_APK} target="_blank" rel="noopener noreferrer" style={link} data-testid="download-site-apk">Android APK on the site</a>
         </Note>
       )}
       {mine === 'android' && (updater ? (

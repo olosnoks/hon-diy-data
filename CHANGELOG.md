@@ -32,6 +32,8 @@ against the simulators and the host builds of the firmware cores.
 - **The Android app no longer shows the CYD.** The radio does its job (ECU, GPS, logging, stall catcher), so with no CYD
   connected the app has no "CYD off" in the top bar, no CYD black box tab in Setup and no CYD rows on the Cable tab.
   Plug a CYD in and they come back; nothing was removed from the desktop or the browser.
+- The newest Android APK is also hosted on the web app's site, https://olosnoks.github.io/hon-diy-data/hondalog-android.apk
+  (`deploy-pages.ps1 -Apk <signed apk>`; a deploy without `-Apk` keeps the one already there). Setup > Downloads links it.
 - The GPS speed tile is now fed by every GPS source (the CYD's too), and goes stale 5 s after the last fix.
 
 - **F1 Live fills the screen.** The groups sit in three columns (Engine; Idle control, Ignition, Electrical; Fuel, CYD),

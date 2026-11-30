@@ -6,7 +6,7 @@ serves the `gh-pages` branch and releases are made with the `gh` CLI.
 
 | Script | What it does |
 |---|---|
-| `deploy-pages.ps1` | builds `web/` with `HONDALOG_BASE=/hon-diy-data/`, puts it on the `gh-pages` branch (temporary git worktree, `.nojekyll`, `404.html` SPA fallback), commits and pushes. `-DryRun` commits locally only. `-ConfigurePages` is the one-time Pages setup. |
+| `deploy-pages.ps1` | (`-Apk <signed apk>` also hosts it on the site as `hondalog-android.apk`; without it the hosted one stays) builds `web/` with `HONDALOG_BASE=/hon-diy-data/`, puts it on the `gh-pages` branch (temporary git worktree, `.nojekyll`, `404.html` SPA fallback), commits and pushes. `-DryRun` commits locally only. `-ConfigurePages` is the one-time Pages setup. |
 | `build-all.ps1` | builds every artifact into `release/<version>/` with `SHA256SUMS` (see the table below). `-Only`, `-Skip`, `-KeepGoing`, `-CheckOnly`. |
 | `publish-release.ps1` | tags `v<version>`, pushes the tag, `gh release create` with the notes and every file in `release/<version>/`. `-Draft`, `-Prerelease`, `-WhatIf`. Refuses on a dirty tree or an existing tag/release. |
 | `make-release-notes.ps1` | `release-notes-template.md` + `git log` since the last tag (publish-release calls it; run it alone to preview). |

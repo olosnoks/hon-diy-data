@@ -74,6 +74,9 @@ Every GitHub release has the APK (`scripts\release\build-all.ps1` then
 https://github.com/olosnoks/hon-diy-data/releases/latest in the browser, download
 `hondalog-<version>-android.apk` and tap it. Steps 3–4 of Way 1 apply.
 
+The newest APK is also on the web app's own site, one address to type on the
+radio: https://olosnoks.github.io/hon-diy-data/hondalog-android.apk
+
 Once hondalog 0.2.2 or newer is on the radio, it updates itself: **F8 Setup →
 Downloads** shows the newest release and says **UPDATE AVAILABLE**. With the
 radio on a hotspot, tap **Update to … now**. The app downloads the APK, checks

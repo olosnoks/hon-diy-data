@@ -32,6 +32,7 @@ param(
     [switch]$ConfigurePages,  # one-time: point GitHub Pages at gh-pages / (root), then exit
     [string]$Remote = "origin",
     [string]$Branch = "gh-pages",
+    [string]$Apk,             # a signed Android APK to host on the site as hondalog-android.apk (omitted: the one already there stays)
     [string]$Version          # for the commit message; default web/package.json
 )
 
@@ -99,8 +100,28 @@ try {
         Write-Ok "new orphan branch $Branch"
     }
 
+    # The Android APK hosted next to the app: a new one with -Apk, else the one already published stays.
+    $ApkName = "hondalog-android.apk"
+    $keepApk = $null
+    if ($Apk) {
+        if (-not (Test-Path $Apk)) { Fail "-Apk $Apk does not exist" }
+    } elseif (Test-Path (Join-Path $Tmp $ApkName)) {
+        $keepApk = Join-Path ([System.IO.Path]::GetTempPath()) ("hondalog-apk-" + [guid]::NewGuid().ToString("N").Substring(0, 8) + ".apk")
+        Copy-Item (Join-Path $Tmp $ApkName) $keepApk -Force
+        $keepVer = if (Test-Path (Join-Path $Tmp "android-version.txt")) { (Get-Content (Join-Path $Tmp "android-version.txt") -Raw).Trim() } else { "" }
+    }
     Get-ChildItem -Path $Tmp -Force | Where-Object { $_.Name -ne ".git" } | Remove-Item -Recurse -Force
     Copy-Item -Path (Join-Path $Dist "*") -Destination $Tmp -Recurse -Force
+    if ($Apk) {
+        Copy-Item $Apk (Join-Path $Tmp $ApkName) -Force
+        [System.IO.File]::WriteAllText((Join-Path $Tmp "android-version.txt"), "$Version`n")
+        Write-Ok "hosting $ApkName ($Version, $([math]::Round((Get-Item $Apk).Length / 1MB, 1)) MB)"
+    } elseif ($keepApk) {
+        Copy-Item $keepApk (Join-Path $Tmp $ApkName) -Force
+        if ($keepVer) { [System.IO.File]::WriteAllText((Join-Path $Tmp "android-version.txt"), "$keepVer`n") }
+        Remove-Item $keepApk -Force -ErrorAction SilentlyContinue
+        Write-Ok "kept the hosted $ApkName$(if ($keepVer) { " ($keepVer)" })"
+    }
     Copy-Item (Join-Path $Tmp "index.html") (Join-Path $Tmp "404.html") -Force   # SPA fallback
     [System.IO.File]::WriteAllText((Join-Path $Tmp ".nojekyll"), "")
     $readme = "hondalog web app, built from $Rev by scripts/release/deploy-pages.ps1.`nGenerated: do not edit this branch by hand. Site: $PagesUrl`n"
