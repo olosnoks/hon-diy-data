@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "hondalog",
-  "short_name": "hondalog",
+  "name": "SkonData",
+  "short_name": "SkonData",
   "description": "Honda ECU logger: live data, drives, replay, power and GPS from the K-line.",
   "start_url": "./",
   "scope": "./",
