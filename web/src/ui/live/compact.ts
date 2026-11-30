@@ -7,3 +7,7 @@ import { createContext, useContext } from 'react';
 
 export const CompactContext = createContext(false);
 export const useCompact = (): boolean => useContext(CompactContext);
+
+/** How much larger than its base size a group draws its tiles (1 to MAX_SCALE): set per group from the room it has. */
+export const TileScaleContext = createContext(1);
+export const useTileScale = (): number => useContext(TileScaleContext);

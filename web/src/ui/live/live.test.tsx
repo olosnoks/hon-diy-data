@@ -6,7 +6,7 @@ import { DEMO_SPECS, demoFrame } from '../shell/demo';
 import { handleKey } from '../shell/keys';
 import { idleFrac } from './IdleBar';
 import LiveScreen from './index';
-import { GROUPS, SWITCHES, tilesFor, unplacedChannels } from './layout';
+import { COLUMNS, fitTiles, GROUPS, groupShown, MAX_SCALE, SWITCHES, tilesFor, unplacedChannels } from './layout';
 import { unmappedAddrs } from './RawDrawer';
 
 function feed(t = 5, omit: string[] = [], stale: string[] = []) {
@@ -32,20 +32,52 @@ describe('F1 Live layout', () => {
     const st = (name: string, group = '') => ({ spec: { ...DEMO_SPECS[0]!, name, label: name, group } as ChannelSpec, value: 0, t: 0, min: 0, max: 0, fresh: true, alarm: 0 as const });
     const ch = Object.fromEntries(['ign', 'knock', 'load', 'o2_post', 'o2_2', 'extra'].map((n) => [n, st(n, 'ignition')]));
     expect(GROUPS.map((g) => g.tiles.map((d) => d.name))).toEqual([
-      ['rpm', 'map', 'tps', 'load_ecu', 'load', 'ect', 'iat'],
+      ['rpm', 'map', 'tps', 'load_ecu', 'load', 'ect', 'iat', 'baro', 'rpm_rate'],
       ['idle_target', 'iac_cmd', 'iacv', 'iac_learn', 'ign_limit', 'vss'],
-      ['stft', 'ltft', 'o2', 'o2_2', 'o2_post', 'inj', 'purge_duty', 'fuel_status'],
+      ['stft', 'ltft', 'o2', 'o2_2', 'o2_post', 'inj', 'inj_duty', 'fuel_flow', 'afr_est', 'purge_duty', 'fuel_status'],
       ['ign', 'vtec', 'vtec_psw', 'knock'],
-      ['batt', 'alt_fr', 'eld'],
+      ['batt', 'alt_fr', 'eld', 'batt_min_5s'],
       ['gps_speed', 'gear', 'trip', 'cyd_sd', 'cyd_link', 'cyd_stalls'],
     ]);
     expect(tilesFor(GROUPS[3]!, ch).map((d) => d.name)).toEqual(['ign', 'knock']);
     expect(tilesFor(GROUPS[0]!, ch).map((d) => d.name)).toEqual(['load']);          // load_ecu is not in the map
     expect(tilesFor(GROUPS[2]!, ch).map((d) => d.name)).toEqual(['o2_2']);          // o2_post only without o2_2
     expect(tilesFor(GROUPS[5]!, ch)).toHaveLength(6);                                // the CYD's worked-out tiles always
-    expect(tilesFor(GROUPS[0]!, {}).map((d) => d.name)).toEqual(['rpm', 'map', 'tps', 'load_ecu', 'ect', 'iat']);
+    expect(tilesFor(GROUPS[0]!, {}).map((d) => d.name)).toEqual(['rpm', 'map', 'tps', 'load_ecu', 'ect', 'iat', 'baro', 'rpm_rate']);
     expect(unplacedChannels(ch)).toEqual(['extra']);
     expect(SWITCHES.map((x) => x.name)).toEqual(['starter', 'brake', 'psp', 'ac_sw', 'ac_clutch', 'fan', 'fuel_pump', 'closed_loop', 'o2_heater', 'mil']);
+  });
+
+  it('every group is in one of the three columns', () => {
+    expect(COLUMNS.flat().sort()).toEqual(GROUPS.map((g) => g.id).sort());
+    expect(COLUMNS).toHaveLength(3);
+  });
+
+  it('fits tiles to the room: columns and scale, never below scale 1, capped', () => {
+    expect(fitTiles(6, 0, 0, 6)).toEqual({ cols: 3, rows: 2, scale: 1 });           // not measured yet
+    // 8 tiles in a tall column box: two columns of large tiles beat three of small ones
+    const tall = fitTiles(8, 420, 600, 6);
+    expect(tall.cols).toBe(2);
+    expect(tall.scale).toBeGreaterThan(1.5);
+    // 3 tiles in a wide, short box stay in one row
+    expect(fitTiles(3, 420, 100, 6).cols).toBe(3);
+    // too little room: scale 1 (the group scrolls)
+    expect(fitTiles(9, 300, 100, 6).scale).toBe(1);
+    // one tile in a huge box does not grow without limit
+    expect(fitTiles(1, 2000, 2000, 6).scale).toBe(MAX_SCALE);
+  });
+
+  it('leaves out a group with nothing to show', () => {
+    const st = (name: string) => ({ spec: { ...DEMO_SPECS[0]!, name, label: name } as ChannelSpec, value: 0, t: 0, min: 0, max: 0, fresh: true, alarm: 0 as const });
+    const off = { ...useSession.getState().cyd, state: 'off' as const };
+    const byId = (id: string) => GROUPS.find((g) => g.id === id)!;
+    const rpmOnly = { rpm: st('rpm') };
+    expect(groupShown(byId('engine'), { channels: rpmOnly, cyd: off })).toBe(true);
+    expect(groupShown(byId('fuel'), { channels: rpmOnly, cyd: off })).toBe(false);
+    expect(groupShown(byId('cyd'), { channels: rpmOnly, cyd: off })).toBe(false);
+    expect(groupShown(byId('cyd'), { channels: { ...rpmOnly, gps_speed: st('gps_speed') }, cyd: off })).toBe(true);
+    expect(groupShown(byId('cyd'), { channels: rpmOnly, cyd: { ...off, state: 'ok' } })).toBe(true);
+    expect(groupShown(byId('cyd'), { channels: {}, cyd: off })).toBe(true);        // no map yet: placeholders
   });
 
   it('idle bar maps 500-1200 rpm', () => {
@@ -89,6 +121,15 @@ describe('LiveScreen', () => {
     expect(screen.getByTestId('value-map').textContent).toBe('---');
     expect(screen.getByTestId('tile-map').getAttribute('data-stale')).toBe('true');
     expect(screen.queryByTestId('tile-iat')).toBeNull();
+  });
+
+  it('with no CYD its group is left out, and comes back when the CYD answers', () => {
+    feed(5, ['gps_speed', 'gear', 'trip']);
+    render(<LiveScreen />);
+    expect(screen.queryByRole('region', { name: 'CYD · BLACK BOX' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'ENGINE' })).toBeTruthy();
+    act(() => { useSession.getState().setCyd({ state: 'ok', mode: 'relay' }); });
+    expect(screen.getByRole('region', { name: 'CYD · BLACK BOX' })).toBeTruthy();
   });
 
   it('before any map, the table shows as placeholders', () => {

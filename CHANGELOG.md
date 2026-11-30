@@ -9,6 +9,15 @@ against the simulators and the host builds of the firmware cores.
 
 ## Unreleased
 
+### After 0.2.1 (web only so far, not in an APK yet)
+
+- **F1 Live fills the screen.** The groups sit in three columns (Engine; Idle control, Ignition, Electrical; Fuel, CYD),
+  share each column's height by tile count, and every group sizes its tiles (1 to 4 across, text up to 2.4x) to the room
+  it has, measured on the device. The CYD group is left out while no CYD is connected and none of its channels are in the map.
+- Live shows more of what the map works out: Baro and RPM rate (Engine), Injector duty, Fuel flow and AFR estimate (Fuel),
+  Battery low 5 s (Electrical). Still only in the Raw drawer: `rpm_smooth`, `map_avg`, `total_trim` (already on the Long trim
+  tile) and `calc_load`.
+
 ### Version 0.2.1
 
 - Setup > **Downloads** (web app, desktop browsers and the Android app): direct links to the newest GitHub release for

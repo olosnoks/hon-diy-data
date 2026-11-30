@@ -32,12 +32,15 @@ export function LevelIcon({ level, size = 12, color, blink }: { level: 1 | 2; si
 }
 
 /** Last 60 s as a polyline; gaps (null) hold the previous point. */
-export function Sparkline({ history, width = 100, height = 14, color, flag = false }: {
+export function Sparkline({ history, width = 100, height = 14, color, flag = false, fill = false }: {
   history: History | undefined; width?: number; height?: number; color: string; flag?: boolean;
+  /** Stretch to the parent's height (the parent must be position: relative with a height). */
+  fill?: boolean;
 }) {
   const v = history?.v ?? [];
   const good = v.filter((x): x is number => x !== null && Number.isFinite(x));
-  if (good.length < 2) return <svg width="100%" height={height} aria-hidden />;
+  const box: CSSProperties = fill ? { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' } : {};
+  if (good.length < 2) return <svg width="100%" height={fill ? '100%' : height} aria-hidden style={box} />;
   let lo = Math.min(...good);
   let hi = Math.max(...good);
   if (flag) { lo = 0; hi = 1; }
@@ -50,8 +53,8 @@ export function Sparkline({ history, width = 100, height = 14, color, flag = fal
     return `${((i / n) * width).toFixed(1)},${y.toFixed(1)}`;
   });
   return (
-    <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden
-      style={{ display: 'block', overflow: 'visible' }}>
+    <svg width="100%" height={fill ? '100%' : height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden
+      style={{ display: 'block', overflow: 'visible', ...box }}>
       <polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth={1.5}
         strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>

@@ -8,6 +8,12 @@
  * known, the table's first choices show as "not in address map"), a second
  * choice shows only when the first is not in the map, and a channel the
  * table does not name goes to the Raw drawer.
+ *
+ * The web adds to the desktop table the worked-out channels a driver wants in
+ * view (baro, RPM rate, injector duty, fuel flow, AFR estimate, battery sag),
+ * and sizes the tiles to fill the screen: COLUMNS places the groups, a group
+ * with nothing to show is left out, and fitTiles picks each group's tile
+ * columns and text scale from the room it has.
  */
 import type { SessionData } from '../../core/session';
 import { formatBound } from '../shell/format';
@@ -65,6 +71,8 @@ export const GROUPS: GroupDef[] = [
       { name: 'load', label: 'Load', note: 'ECU calc' },
       { name: 'ect', label: 'Coolant', note: (s) => (s.units === 'imperial' ? 'reads ~25 °F low?' : 'reads ~14 °C low?'), noteWarn: true },
       { name: 'iat', label: 'Intake air' },
+      { name: 'baro', label: 'Baro' },
+      { name: 'rpm_rate', label: 'RPM rate', note: 'over 0.5 s' },
     ],
   },
   {
@@ -97,6 +105,9 @@ export const GROUPS: GroupDef[] = [
       { name: 'o2_2', label: 'O2 rear', note: 'post-cat' },
       { name: 'o2_post', label: 'O2 rear', note: 'post-cat' },
       { name: 'inj', label: 'Injector' },
+      { name: 'inj_duty', label: 'Inj duty', note: 'above 85 = out of fuel' },
+      { name: 'fuel_flow', label: 'Fuel flow', note: 'estimate' },
+      { name: 'afr_est', label: 'AFR est.', note: 'rough, not a wideband' },
       { name: 'purge_duty', label: 'Purge duty?' },
       { name: 'fuel_status', label: 'Fuel status' },
     ],
@@ -121,6 +132,7 @@ export const GROUPS: GroupDef[] = [
       { name: 'batt', label: 'Battery', note: (s) => `min ${bound(s, 'batt', 'min')} at dips` },
       { name: 'alt_fr', label: 'Alt field' },
       { name: 'eld', label: 'Elec load', note: 'fan +7.5 A' },
+      { name: 'batt_min_5s', label: 'Batt low 5 s', note: 'catches sags' },
     ],
   },
   {
@@ -166,7 +178,7 @@ export const SWITCHES: { name: string; label: string }[] = [
   { name: 'mil', label: 'MIL' },
 ];
 
-export const MAX_TILES = 9;
+export const MAX_TILES = 12;
 
 /** Second choices: shown only when the first is not in the map (desktop FALLBACK). */
 export const FALLBACK: Record<string, string> = { load: 'load_ecu', o2_post: 'o2_2' };
@@ -190,6 +202,49 @@ const PLACED = new Set([...GROUPS.flatMap((g) => g.tiles.map((d) => d.name)), ..
 /** Channels the group table does not place (they go to the Raw drawer), by name. */
 export function unplacedChannels(channels: Ctx['channels']): string[] {
   return Object.keys(channels).filter((n) => !PLACED.has(n)).sort();
+}
+
+/** The groups down each of the three screen columns. */
+export const COLUMNS: string[][] = [['engine'], ['idle', 'ignition', 'electrical'], ['fuel', 'cyd']];
+
+const CYD_CHANNELS = ['gps_speed', 'gear', 'trip'];
+
+/** A group with nothing to show is left out: no tiles, or the CYD group with no CYD and none of its channels. */
+export function groupShown(group: GroupDef, s: Pick<Ctx, 'channels' | 'cyd'>): boolean {
+  if (group.id === 'cyd') {
+    if (Object.keys(s.channels).length === 0) return true;      // no map yet: the placeholders
+    return s.cyd.state !== 'off' || CYD_CHANNELS.some((n) => !!s.channels[n]);
+  }
+  return tilesFor(group, s.channels).length > 0;
+}
+
+/** The share of its column's height a group asks for. */
+export function groupWeight(group: GroupDef, tiles: number): number {
+  return Math.max(1, Math.ceil(tiles / 3)) + (group.idleBar ? 0.6 : 0) + 0.3;
+}
+
+/** A tile's size at scale 1, in design pixels (label, value, sparkline, note). */
+export const TILE_BASE = { w: 132, h: 86 };
+export const TILE_BASE_COMPACT = { w: 120, h: 62 };
+export const MAX_SCALE = 2.4;
+
+export interface TileFit { cols: number; rows: number; scale: number }
+
+/**
+ * Tile columns and text scale for n tiles in a w x h box: the column count
+ * (1 to 4) whose tiles can be drawn largest. Scale 1 is the smallest drawn
+ * (then the group scrolls). No room known (w or h 0): three columns, scale 1.
+ */
+export function fitTiles(n: number, w: number, h: number, gap: number, compact = false): TileFit {
+  const base = compact ? TILE_BASE_COMPACT : TILE_BASE;
+  if (n <= 0 || w <= 0 || h <= 0) return { cols: 3, rows: Math.max(1, Math.ceil(n / 3)), scale: 1 };
+  let best: TileFit = { cols: 3, rows: Math.ceil(n / 3), scale: 0 };
+  for (let cols = Math.min(4, n); cols >= 1; cols--) {
+    const rows = Math.ceil(n / cols);
+    const scale = Math.min((w - gap * (cols - 1)) / cols / base.w, (h - gap * (rows - 1)) / rows / base.h);
+    if (scale > best.scale + 1e-6) best = { cols, rows, scale };
+  }
+  return { ...best, scale: Math.min(MAX_SCALE, Math.max(1, best.scale)) };
 }
 
 /** No extra switches: the strip is the table's (others go to the Raw drawer). */
