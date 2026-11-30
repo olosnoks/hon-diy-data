@@ -18,7 +18,8 @@ import { drivesChanged } from '../ui/replay/source';
 import { registerSetupDeps, type ConnectionControl } from '../ui/setup/deps';
 import { registerCydConnect } from '../ui/shell/actions';
 import { alarmSourceFromEngine } from '../ui/setup/AlarmsTab';
-import { cableSettings } from '../ui/setup/settings';
+import { cableSettings, storageRetention } from '../ui/setup/settings';
+import { deviceFreeBytes } from '../platform/nativeupdate';
 import { AppController } from './controller';
 import { HlCydClient } from './cydclient';
 
@@ -116,6 +117,11 @@ function registerDeps(app: AppController): void {
     alarms: app.pipeline?.alarms ? alarmSourceFromEngine(app.pipeline.alarms, () => performance.now() / 1000) : null,
     cyd,
     store: app.store ? storeForSetup(app) : null,
+    storage: app.store ? {
+      usage: () => ({ ...app.storageUsage(), freeBytes: deviceFreeBytes() }),
+      plan: (policy) => app.storagePlan(policy),
+      purge: (policy) => app.purge(policy),
+    } : null,
     picker,
     mapText: app.mapText,
     saveMap,
@@ -177,6 +183,7 @@ export async function startApp(): Promise<AppController> {
     files: getFileStore(),
     picker: getTransportPicker(),
     deviceGps: getDeviceGps(),
+    retention: () => storageRetention(),
     protocol: () => cableSettings().protocol,
     baud: () => cableSettings().baud,
     ecuPort: () => cableSettings().ecuPort,

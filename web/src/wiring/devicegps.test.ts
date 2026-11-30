@@ -98,3 +98,57 @@ describe('AppController with a device GPS', () => {
     expect(stopped).toBe(true);
   }, 40000);
 });
+
+describe('AppController storage limits', () => {
+  async function drive(a: AppController): Promise<string> {
+    await a.connect({ kind: 'sim' });
+    await until(() => useSession.getState().ecu.state === 'ok' && useSession.getState().recording.active);
+    await until(() => (useSession.getState().recording.drive?.name ?? '') !== '', 15000);
+    const name = useSession.getState().recording.drive!.name;
+    await new Promise((r) => setTimeout(r, 400));
+    await a.disconnect();
+    await until(() => !a.live!.recording);
+    return name;
+  }
+
+  it('reports usage, plans and purges; a limit is applied when a recording stops and at start-up', async () => {
+    const files = new MemoryFileStore();
+    let limit: { maxDrives: number } | null = null;
+    const opts = { files, picker: null, companion: false, retention: () => limit, storeOptions: { flushIntervalS: 0.2, checkpointS: 0 } };
+    app = new AppController(opts);
+    await app.init();
+    const first = await drive(app);
+    await new Promise((r) => setTimeout(r, 1100));          // drive names are per second
+    const second = await drive(app);
+    expect(second).not.toBe(first);
+    const usage = app.storageUsage();
+    expect(usage.drives).toBe(2);
+    expect(usage.dbBytes).toBeGreaterThan(0);
+    expect(usage.oldestUnix).not.toBeNull();
+    // the newest drive always stays
+    const plan = app.storagePlan({ maxDrives: 0 });
+    expect(plan.names).toEqual([first]);
+    expect(plan.bytes).toBeGreaterThan(0);
+    expect(app.storagePlan({ maxDrives: 5 }).names).toEqual([]);
+    const done = await app.purge({ maxDrives: 0 });
+    expect(done.names).toEqual([first]);
+    expect((await app.store!.listDrives()).filter((d) => d.kind === 'drive').map((d) => d.name)).toEqual([second]);
+
+    // a limit set in Setup: the recorder applies it when the next recording stops
+    limit = { maxDrives: 1 };
+    await new Promise((r) => setTimeout(r, 1100));
+    const third = await drive(app);
+    expect((await app.store!.listDrives()).filter((d) => d.kind === 'drive').map((d) => d.name)).toEqual([third]);
+
+    // and at start-up: two drives in the file, the limit says one
+    limit = null;
+    await new Promise((r) => setTimeout(r, 1100));
+    const fourth = await drive(app);
+    expect(app.storageUsage().drives).toBe(2);
+    await app.close();
+    limit = { maxDrives: 1 };
+    app = new AppController(opts);
+    await app.init();
+    expect((await app.store!.listDrives()).filter((d) => d.kind === 'drive').map((d) => d.name)).toEqual([fourth]);
+  }, 60000);
+});

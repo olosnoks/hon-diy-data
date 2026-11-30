@@ -3,6 +3,7 @@
  * registers it (src/app/index.ts). Kept apart from index.tsx so registering
  * does not load the screen.
  */
+import type { RetentionPolicy } from '../../core/store/library';
 import type { DriveStore, PortInfo, TransportPicker } from '../../core/types';
 import type { AlarmSource } from './AlarmsTab';
 import type { CydClient } from './cyd/client';
@@ -26,7 +27,33 @@ export interface ConnectionControl {
   current(): string;
 }
 
+/** What hondalog.db holds (Setup > Files > Storage). */
+export interface StorageUsage {
+  /** Bytes of the database in use. */
+  dbBytes: number;
+  drives: number;
+  captures: number;
+  /** Start of the oldest drive (unix s), null with no drives. */
+  oldestUnix: number | null;
+  /** Drives no limit deletes: marked keep, with notes or tags, or with a caught stall. */
+  kept: number;
+  /** Bytes still free on the device, where it can be asked (the Android app). */
+  freeBytes?: number | null;
+}
+
+export interface PurgeResult { names: string[]; bytes: number }
+
+/** Storage limits and purging (the integrator's AppController). */
+export interface StorageControl {
+  usage(): StorageUsage;
+  /** What a policy would delete, oldest first, and about how many bytes it frees. */
+  plan(policy: RetentionPolicy): PurgeResult;
+  purge(policy: RetentionPolicy): Promise<PurgeResult>;
+}
+
 export interface SetupDeps {
+  /** Storage use, limits and purge on the Files tab (null: no drive store in this build). */
+  storage: StorageControl | null;
   alarms: AlarmSource | null;
   cyd: CydClient | null;
   store: DriveStore | null;

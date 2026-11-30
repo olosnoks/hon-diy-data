@@ -6,6 +6,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTouchOnly } from './touch';
+import { isNativeApp } from '../../platform/native';
 import { SCREENS, useSession, type CydStatus, type EcuStatus, type StallStatus } from '../../core/session';
 import type { Theme } from '../theme';
 import { FONTS } from '../theme';
@@ -215,7 +216,7 @@ export function TopBar() {
         >
           {st.text}
         </span>}
-        {fit < 4 && (
+        {fit < 4 && !(cyd.state === 'off' && isNativeApp()) && (     /* the radio app needs no CYD: no "CYD off" there */
           <button type="button" title={cyd.state === 'ok' || cyd.state === 'connecting' || !cydConnectAction() ? c.title : `${c.title} · click to connect`}
             onClick={() => {
               const go = cydConnectAction();

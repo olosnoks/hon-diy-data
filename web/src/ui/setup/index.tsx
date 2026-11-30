@@ -19,17 +19,24 @@ import { tryParse } from '../bytes/MapView';
 import { validateMap } from '../bytes/model/mapdoc';
 import { AlarmsTab, type AlarmSource } from './AlarmsTab';
 import { DownloadsTab } from './DownloadsTab';
-import { nativeAppVersion } from '../../platform/native';
+import { isNativeApp, nativeAppVersion } from '../../platform/native';
 import type { CydClient } from './cyd/client';
 import { CydTab, type Confirm } from './cyd/CydTab';
 import { useCable, type Protocol } from './settings';
-import { registeredSetupDeps, setupDepsVersion, subscribeSetupDeps, type ConnectionControl, type PlatformFacts, type SetupDeps } from './deps';
+import { registeredSetupDeps, setupDepsVersion, subscribeSetupDeps, type ConnectionControl, type PlatformFacts, type SetupDeps, type StorageControl } from './deps';
+import { StorageCard } from './StorageCard';
 import pkg from '../../../package.json';
 
 export type SetupTab = 'alarms' | 'cyd' | 'units' | 'cable' | 'files' | 'theme' | 'downloads' | 'about';
 export const TABS: readonly (readonly [SetupTab, string])[] = [
   ['alarms', 'Alarms'], ['cyd', 'CYD black box'], ['units', 'Units'], ['cable', 'Cable'], ['files', 'Files'], ['theme', 'Theme'], ['downloads', 'Downloads'], ['about', 'About'],
 ];
+
+/** The tabs shown: the Android app on the car radio does the CYD's job itself (ECU, GPS, logging, stall
+ *  catcher), so the CYD's tab is left out there unless a CYD is actually connected. */
+export function tabsFor(app: boolean, cydOn: boolean): readonly (readonly [SetupTab, string])[] {
+  return app && !cydOn ? TABS.filter(([k]) => k !== 'cyd') : TABS;
+}
 
 export type { ConnectionControl, PlatformFacts, SetupDeps } from './deps';
 export { registerSetupDeps } from './deps';
@@ -40,7 +47,7 @@ function defaultPlatform(): PlatformFacts {
 
 export function defaultSetupDeps(): SetupDeps {
   return {
-    alarms: null, cyd: null, store: null, picker: null, mapText: SHIPPED_MAP, saveMap: null, platform: defaultPlatform,
+    alarms: null, cyd: null, store: null, storage: null, picker: null, mapText: SHIPPED_MAP, saveMap: null, platform: defaultPlatform,
     versions: { app: pkg.version }, confirm: (text) => window.confirm(text), connection: null,
   };
 }
@@ -67,6 +74,12 @@ function UnitsTab() {
       <Note>Only the screens change: logs, the database and exports stay metric, as in the Python app. The CYD has its own `units` line in HANDHELD.CFG (CYD black box &gt; Config).</Note>
     </Card>
   );
+}
+
+/** In the Android app with no CYD connected: the radio does the CYD's job, so its controls are left out. */
+function useNoCyd(): boolean {
+  const off = useSession((s) => s.cyd.state === 'off');
+  return off && isNativeApp();
 }
 
 /** The simulator is for development only: shown with ?sim in the address. The owner's app never shows made-up data. */
@@ -102,6 +115,7 @@ function ConnectionCard(props: { connection: ConnectionControl; picker: Transpor
   const current = props.connection.current();
   const source = props.connection.source?.() ?? (current ? 'kkl' : '');
   const connectCyd = props.connection.connectCyd;
+  const noCyd = useNoCyd();
   return (
     <Card title="Connection" style={{ maxWidth: 860, marginBottom: 8 }}>
       <div style={{ ...mono, marginBottom: 4 }} data-testid="connection-source">
@@ -112,11 +126,11 @@ function ConnectionCard(props: { connection: ConnectionControl; picker: Transpor
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <Button onClick={() => void connectCable()} disabled={!props.picker}>Connect the KKL cable</Button>
-        {connectCyd && <Button onClick={() => void run(() => connectCyd())} disabled={!props.picker}>Connect through the CYD</Button>}
+        {connectCyd && !noCyd && <Button onClick={() => void run(() => connectCyd())} disabled={!props.picker}>Connect through the CYD</Button>}
         {devSim() && <Button onClick={() => void run(() => props.connection.connectSim())}>Simulator (dev)</Button>}
         <Button onClick={() => void run(() => props.connection.disconnect())} disabled={!current}>Disconnect</Button>
       </div>
-      <Note>With no KKL cable on the laptop the app reads the ECU through the CYD (its own K-line cable, over its USB-C); a KKL cable plugged in takes over.</Note>
+      {!noCyd && <Note>With no KKL cable on the laptop the app reads the ECU through the CYD (its own K-line cable, over its USB-C); a KKL cable plugged in takes over.</Note>}
       <Note>An OBD2 (ISO 9141-2) slow init takes about 3 s: keep hondalog in front while it connects (a hidden tab slows its timers and the init fails).</Note>
       {msg && <Note style={{ color: t.alarm }}>{msg}</Note>}
     </Card>
@@ -128,6 +142,7 @@ function CableTab(props: { picker: TransportPicker | null; notes: string[]; conn
   const cable = useCable();
   const [ports, setPorts] = useState<PortInfo[]>([]);
   const [msg, setMsg] = useState('');
+  const noCyd = useNoCyd();
   const list = async () => {
     if (!props.picker) { setMsg('No serial access on this platform: the simulator still works.'); return; }
     try { setPorts(await props.picker.list()); setMsg(''); } catch (e) { setMsg((e as Error).message); }
@@ -156,7 +171,7 @@ function CableTab(props: { picker: TransportPicker | null; notes: string[]; conn
         {props.picker?.request && <Button onClick={() => void request()}>Add a port…</Button>}
       </div>
       <Row label="ECU (KKL cable)"><Select aria-label="ECU port" value={cable.ecuPort} onChange={(v) => cable.set({ ecuPort: v })} options={opts(cable.ecuPort, 'ecu')} style={{ minWidth: 360 }} /></Row>
-      <Row label="CYD black box (USB-C)"><Select aria-label="CYD port" value={cable.cydPort} onChange={(v) => cable.set({ cydPort: v })} options={opts(cable.cydPort, 'cyd')} style={{ minWidth: 360 }} /></Row>
+      {!noCyd && <Row label="CYD black box (USB-C)"><Select aria-label="CYD port" value={cable.cydPort} onChange={(v) => cable.set({ cydPort: v })} options={opts(cable.cydPort, 'cyd')} style={{ minWidth: 360 }} /></Row>}
       <Row label="Baud">
         <Select aria-label="baud" value={String(cable.baud)} onChange={(v) => cable.set({ baud: Number(v) as 0 | 9600 | 10400 })}
           options={[['0', 'From the address map (10400 on the P2P)'], ['10400', '10400 (with the wake frame)'], ['9600', '9600 (kerpz P2T)']]} />
@@ -169,13 +184,13 @@ function CableTab(props: { picker: TransportPicker | null; notes: string[]; conn
       {cable.ecuPort && cable.ecuPort === cable.cydPort && <Note style={{ color: t.warn }}>The ECU and the CYD cannot share a port.</Note>}
       {msg && <Note>{msg}</Note>}
       {props.notes.map((n) => <Note key={n}>{n}</Note>)}
-      <Note>The CYD is the black box: when it relays, the ECU frames come through its USB-C and the KKL cable is not needed.</Note>
+      {!noCyd && <Note>The CYD is the black box: when it relays, the ECU frames come through its USB-C and the KKL cable is not needed.</Note>}
     </Card>
     </>
   );
 }
 
-function FilesTab(props: { store: DriveStore | null; mapText: string; saveMap: ((t: string) => Promise<void>) | null; confirm: Confirm }) {
+function FilesTab(props: { store: DriveStore | null; storage: StorageControl | null; mapText: string; saveMap: ((t: string) => Promise<void>) | null; confirm: Confirm }) {
   const t = useTheme();
   const [msg, setMsg] = useState('');
   const dbInput = useRef<HTMLInputElement>(null);
@@ -216,6 +231,7 @@ function FilesTab(props: { store: DriveStore | null; mapText: string; saveMap: (
         </div>
         {!props.store && <Note>The drive store is not connected in this build.</Note>}
       </Card>
+      <StorageCard storage={props.storage} confirm={props.confirm} />
       <Card title="Address map files">
         <div style={{ ...mono, marginBottom: 8 }} data-testid="map-in-use">
           {map ? `in use: ${map.version} #${map.hash} (${map.variant || 'no variant'}, ${map.channels.length} channels)` : 'the map in use does not load'}
@@ -287,10 +303,12 @@ export default function SetupScreen(props: SetupScreenProps) {
   const platform = useMemo(() => { try { return deps.platform(); } catch { return defaultPlatform(); } }, [deps]);
   const map = tryParse(mapText).map;
   const setCyd = useSession((s) => s.setCyd);
+  const cydOn = useSession((s) => s.cyd.state !== 'off');
+  const tabs = tabsFor(isNativeApp(), cydOn || tab === 'cyd');
   return (
     <ThemeContext.Provider value={theme}>
       <div data-testid="setup-screen" style={{ background: theme.bg, color: theme.fg, fontFamily: FONTS.sans, height: '100%', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        <Tabs label="Setup tabs" items={TABS} value={tab} onChange={setTab} />
+        <Tabs label="Setup tabs" items={tabs} value={tab} onChange={setTab} />
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 8 }}>
           {tab === 'alarms' && <AlarmsTab source={deps.alarms} mapText={mapText} />}
           {tab === 'cyd' && (
@@ -299,7 +317,7 @@ export default function SetupScreen(props: SetupScreenProps) {
           )}
           {tab === 'units' && <UnitsTab />}
           {tab === 'cable' && <CableTab picker={deps.picker} notes={platform.notes} connection={deps.connection} />}
-          {tab === 'files' && <FilesTab store={deps.store} mapText={mapText} saveMap={saveMap} confirm={deps.confirm} />}
+          {tab === 'files' && <FilesTab store={deps.store} storage={deps.storage} mapText={mapText} saveMap={saveMap} confirm={deps.confirm} />}
           {tab === 'theme' && <ThemeTab />}
           {tab === 'downloads' && <DownloadsTab running={nativeAppVersion() ?? deps.versions.app ?? pkg.version} />}
           {tab === 'about' && <AboutTab versions={deps.versions} platform={platform} mapText={mapText} />}

@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DownloadsTab, isNewer, pickDownloads, thisDevice, versionOf, type Release } from './DownloadsTab';
+import { deviceFreeBytes, getAppUpdater, parseUpdateEvent, type AppUpdater, type UpdateEvent } from '../../platform/nativeupdate';
+import { DownloadsTab, isNewer, pickDownloads, thisDevice, updateText, versionOf, type Release } from './DownloadsTab';
 
 afterEach(cleanup);
 beforeEach(() => { localStorage.clear(); });
@@ -62,6 +63,39 @@ describe('release downloads', () => {
     render(<DownloadsTab running="0.2.1" fetchFn={offline} />);
     await waitFor(() => expect(screen.getByTestId('downloads-status').textContent).toMatch(/offline, showing the last check/));
     expect(screen.getByTestId('download-android')).toBeTruthy();
+  });
+
+  it('in the app, Update now hands the APK and the checksums to the updater and shows its progress', async () => {
+    const calls: [string, string][] = [];
+    let emit: ((e: UpdateEvent) => void) | null = null;
+    const updater: AppUpdater = { start: (apk, sums, on) => { calls.push([apk, sums]); emit = on; } };
+    render(<DownloadsTab running="0.2.0" fetchFn={fakeFetch(200, REL)} updater={updater} />);
+    await waitFor(() => expect(screen.getByTestId('downloads-update-now')).toBeTruthy());
+    expect(screen.getByTestId('downloads-update-now').textContent).toBe('Update to 0.2.1 now');
+    fireEvent.click(screen.getByTestId('downloads-update-now'));
+    expect(calls).toEqual([[URL0 + 'hondalog-0.2.1-android.apk', URL0 + 'SHA256SUMS']]);
+    expect(screen.getByTestId('downloads-update-now').textContent).toBe('Updating…');
+    fireEvent.click(screen.getByTestId('downloads-update-now'));               // no second download
+    expect(calls).toHaveLength(1);
+    act(() => { emit!({ kind: 'progress', done: 5242880, total: 10485760 }); });
+    expect(screen.getByTestId('downloads-progress').textContent).toBe('Downloading 5.0 MB of 10.0 MB (50 %)');
+    act(() => { emit!({ kind: 'error', message: 'GitHub answered 503' }); });
+    expect(screen.getByTestId('downloads-progress').textContent).toBe('Not updated: GitHub answered 503');
+    expect(screen.getByTestId('downloads-update-now').textContent).toBe('Update to 0.2.1 now');       // can be tried again
+  });
+
+  it('outside the app there is no Update now; bridge events parse', async () => {
+    render(<DownloadsTab running="0.2.0" fetchFn={fakeFetch(200, REL)} />);
+    await waitFor(() => expect(screen.getByTestId('download-android')).toBeTruthy());
+    expect(screen.queryByTestId('downloads-inapp')).toBeNull();
+    expect(getAppUpdater({ HondalogAndroid: {} })).toBeNull();                   // the 0.2.1 app
+    expect(parseUpdateEvent('progress', '{"done":10,"total":40}')).toEqual({ kind: 'progress', done: 10, total: 40 });
+    expect(parseUpdateEvent('state', '{"state":"confirm"}')).toEqual({ kind: 'state', state: 'confirm' });
+    expect(parseUpdateEvent('state', '{"state":"other"}')).toBeNull();
+    expect(parseUpdateEvent('error', '{"message":"cancelled"}')).toEqual({ kind: 'error', message: 'cancelled' });
+    expect(updateText({ kind: 'state', state: 'checking' })).toMatch(/Checking/);
+    expect(deviceFreeBytes({ HondalogAndroid: { storageInfo: () => '{"free":123,"total":456}' } })).toBe(123);
+    expect(deviceFreeBytes({})).toBeNull();
   });
 
   it('with no release yet, links the releases page', async () => {

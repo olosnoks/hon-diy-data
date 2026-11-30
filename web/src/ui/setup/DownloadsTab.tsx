@@ -7,6 +7,7 @@
  * the release is newer than what's running.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { getAppUpdater, type AppUpdater, type UpdateEvent } from '../../platform/nativeupdate';
 import { Button, Card, mono, Note, useTheme } from '../bytes/controls';
 
 export const REPO = 'olosnoks/hon-diy-data';
@@ -88,8 +89,20 @@ export async function fetchLatest(fetchFn: typeof fetch = fetch): Promise<Releas
   return rel;
 }
 
-export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch }) {
+/** What the in-app update is doing, as one line. */
+export function updateText(e: UpdateEvent | null): string {
+  if (!e) return '';
+  if (e.kind === 'error') return `Not updated: ${e.message}`;
+  if (e.kind === 'progress') return e.total > 0 ? `Downloading ${sizeText(e.done)} of ${sizeText(e.total)} (${Math.floor((e.done / e.total) * 100)} %)` : `Downloading ${sizeText(e.done)}`;
+  return ({ downloading: 'Downloading…', checking: 'Checking the download against the release…', confirm: 'Handing it to Android…',
+    installing: "Android asks to install it: tap Update (the first time, allow hondalog to install apps, then come back). hondalog closes and reopens." } as const)[e.state];
+}
+
+export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; updater?: AppUpdater | null }) {
   const t = useTheme();
+  const updater = props.updater === undefined ? getAppUpdater() : props.updater;
+  const [progress, setProgress] = useState<UpdateEvent | null>(null);
+  const updating = progress !== null && progress.kind !== 'error';
   const [release, setRelease] = useState<Release | null>(readCache);
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
   const [error, setError] = useState('');
@@ -107,6 +120,16 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch })
   const sums = release?.assets.find((a) => a.name === 'SHA256SUMS');
   const flash = release?.assets.find((a) => a.name === 'FLASH-handheld.txt');
   const link = { color: t.accent, fontWeight: 700 } as const;
+  const apk = downloads.find((d) => d.key === 'android');
+  const startUpdate = () => {
+    if (!updater || !apk || updating) return;
+    setProgress({ kind: 'state', state: 'downloading' });
+    try {
+      updater.start(apk.asset.browser_download_url, sums?.browser_download_url ?? '', setProgress);
+    } catch (e) {
+      setProgress({ kind: 'error', message: (e as Error).message || String(e) });
+    }
+  };
 
   return (
     <Card
@@ -122,6 +145,17 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch })
           : <span style={{ color: t.ok, fontWeight: 700 }}>up to date</span>)}
         {state === 'error' && <span style={{ color: t.alarm, fontWeight: 700 }}>{release ? `offline, showing the last check: ${error}` : `could not check: ${error}`}</span>}
       </div>
+
+      {updater && apk && (
+        <div data-testid="downloads-inapp" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, padding: '8px 10px', border: `2px solid ${update ? t.accent : t.rule}` }}>
+          <Button kind={update ? 'primary' : 'normal'} disabled={updating} onClick={startUpdate} testId="downloads-update-now">
+            {updating ? 'Updating…' : update ? `Update to ${latest} now` : `Install ${latest} again`}
+          </Button>
+          <span style={{ fontSize: 13, color: progress?.kind === 'error' ? t.alarm : t.fg2, fontWeight: progress ? 700 : 400, minWidth: 0 }} data-testid="downloads-progress">
+            {progress ? updateText(progress) : `Downloads ${apk.asset.name} (${sizeText(apk.asset.size)}) and installs it here. The drives and settings stay.`}
+          </span>
+        </div>
+      )}
 
       {downloads.length > 0 ? (
         <div role="table" aria-label="release downloads" style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto auto', columnGap: 14, rowGap: 6, alignItems: 'center' }}>
@@ -156,10 +190,13 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch })
           {' · '}<a href={`https://github.com/${REPO}/releases`} target="_blank" rel="noopener noreferrer" style={link}>all releases</a>
         </Note>
       )}
-      {mine === 'android' && (
+      {mine === 'android' && (updater ? (
+        <Note>Update now needs internet on the radio (a phone hotspot). The download is checked against the release&apos;s SHA256SUMS, and Android
+          only installs an APK signed with the same key as this app. The Download buttons below open the browser instead.</Note>
+      ) : (
         <Note>On the radio, Download opens the browser. When the APK has downloaded, open it to update: it installs over this
-          version and keeps the drives. A test-signed APK can't update a release-signed one.</Note>
-      )}
+          version and keeps the drives. A test-signed APK can&apos;t update a release-signed one. From 0.2.2 on the app updates itself here.</Note>
+      ))}
       <Note>This tab asks GitHub (api.github.com) for the newest release when it opens. Nothing about you or your drives is sent.</Note>
     </Card>
   );

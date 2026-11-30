@@ -49,6 +49,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
     private final Js js = new Js();
     private UsbBridge usb;
     private GpsBridge gps;
+    private UpdateBridge update;
     private FileBridge files;
     private ValueCallback<Uri[]> fileCallback;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -65,6 +66,9 @@ public final class MainActivity extends Activity implements Bridge.Host {
         usb = new UsbBridge(this, js);
         usb.setDialogContext(this);
         gps = new GpsBridge(this, js);
+        update = new UpdateBridge(this, js, new UpdateBridge.Host() {
+            @Override public void flushNow() { flush(); }
+        });
 
         WebView.setWebContentsDebuggingEnabled(true);   // chrome://inspect over adb, for the owner
         web = new AppWebView(this);
@@ -86,7 +90,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         Compat.keepRendererImportant(web);
-        web.addJavascriptInterface(new Bridge(files, usb, gps, this), "HondalogAndroid");
+        web.addJavascriptInterface(new Bridge(files, usb, gps, update, this), "HondalogAndroid");
 
         final AssetServer server = new AssetServer(getAssets());
         web.setWebViewClient(new WebViewClient() {
@@ -214,6 +218,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
         }
         if (usb != null) usb.shutdown();
         if (gps != null) gps.shutdown();
+        if (update != null) update.shutdown();
         if (isFinishing()) DashService.stop(this);
         super.onDestroy();
     }

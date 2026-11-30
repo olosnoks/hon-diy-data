@@ -18,12 +18,14 @@ final class Bridge {
     private final FileBridge files;
     private final UsbBridge usb;
     private final GpsBridge gps;
+    private final UpdateBridge update;
     private final Host host;
 
-    Bridge(FileBridge files, UsbBridge usb, GpsBridge gps, Host host) {
+    Bridge(FileBridge files, UsbBridge usb, GpsBridge gps, UpdateBridge update, Host host) {
         this.files = files;
         this.usb = usb;
         this.gps = gps;
+        this.update = update;
         this.host = host;
     }
 
@@ -83,6 +85,18 @@ final class Bridge {
             return err(e);
         }
     }
+
+    // ---- storage ----
+
+    /** {"free": bytes the app can still write, "total": bytes of the volume its files are on}. */
+    @JavascriptInterface public String storageInfo() {
+        java.io.File root = files.root();
+        return "{\"free\":" + root.getUsableSpace() + ",\"total\":" + root.getTotalSpace() + "}";
+    }
+
+    // ---- update from inside the app (progress comes back through window.__hondalogUpdate) ----
+
+    @JavascriptInterface public void updateStart(String apkUrl, String sumsUrl) { update.start(apkUrl, sumsUrl); }
 
     // ---- the radio's GPS (fixes and states come back through window.__hondalogGps) ----
 

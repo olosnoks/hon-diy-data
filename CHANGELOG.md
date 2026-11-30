@@ -18,6 +18,20 @@ against the simulators and the host builds of the firmware cores.
   allowed, switched off, waiting). A CYD with a fix of its own still wins, as the handheld does over the laptop's
   location on the desktop. New permission: location (asked on first start). The logging service is a `location`
   foreground service once it is granted, so fixes keep coming behind other apps. Not yet run on the radio.
+- **Update from inside the Android app.** Setup > Downloads has **Update to (version) now**: the app downloads the
+  release APK itself (`UpdateBridge.java`; only files under this project's GitHub releases), checks it against the
+  release's `SHA256SUMS`, writes the drives to disk and hands it to Android's installer, which asks to confirm (and,
+  the first time, to allow hondalog to install apps). The app reopens after the update. New permission:
+  `REQUEST_INSTALL_PACKAGES`. Works from 0.2.2 on: 0.2.1 still has to be updated through the browser once.
+- **Storage limits and purge** (Setup > Files > Storage, every platform): what the drives take (and, in the Android app,
+  what is free on the device); limits on the database size, the age of the oldest drive and the number of drives, applied
+  when the app starts and whenever a recording stops; and purge by hand (drives older than N days, or all but the
+  newest), each asking first and saying how much it frees. It is the drive library's retention policy, which already
+  existed but had no settings: never the drive being recorded, the newest drive, a drive marked Keep (or with notes or
+  tags), nor, unless the box is ticked for a purge by hand, a drive that caught a stall.
+- **The Android app no longer shows the CYD.** The radio does its job (ECU, GPS, logging, stall catcher), so with no CYD
+  connected the app has no "CYD off" in the top bar, no CYD black box tab in Setup and no CYD rows on the Cable tab.
+  Plug a CYD in and they come back; nothing was removed from the desktop or the browser.
 - The GPS speed tile is now fed by every GPS source (the CYD's too), and goes stale 5 s after the last fix.
 
 - **F1 Live fills the screen.** The groups sit in three columns (Engine; Idle control, Ignition, Electrical; Fuel, CYD),

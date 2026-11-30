@@ -74,10 +74,15 @@ Every GitHub release has the APK (`scripts\release\build-all.ps1` then
 https://github.com/olosnoks/hon-diy-data/releases/latest in the browser, download
 `hondalog-<version>-android.apk` and tap it. Steps 3–4 of Way 1 apply.
 
-Once hondalog is on the radio, updates are easier: **F8 Setup → Downloads**
-shows the newest release, marks the radio's file and says **UPDATE AVAILABLE**.
-Tap Download, then open the APK. It installs over the running version and
-keeps the drives.
+Once hondalog 0.2.2 or newer is on the radio, it updates itself: **F8 Setup →
+Downloads** shows the newest release and says **UPDATE AVAILABLE**. With the
+radio on a hotspot, tap **Update to … now**. The app downloads the APK, checks
+it, and Android asks to install it: tap **Update**. The first time Android also
+asks to let hondalog install apps: allow it and go back. The app closes, updates
+and reopens, and the drives and settings stay.
+
+(0.2.1 has no Update button: there, tap Download, then open the APK from the
+browser's downloads.)
 
 ## First start (2 minutes, once)
 
@@ -112,7 +117,15 @@ keeps the drives.
   is used instead.
 - **Back** sends the app to the background and it keeps running. To stop it,
   use **Quit** in the notification.
-- Plugging in the CYD (CH340) works the same way as the cable.
+- **No CYD needed.** The radio reads the ECU, has the GPS, records the drives
+  and catches stalls, so the app doesn't show the CYD anywhere. If you do plug
+  a CYD in (CH340), its status and its Setup tab appear again.
+- **Storage:** **F8 Setup → Files → Storage** shows how much the drives take
+  and what is free on the radio. Set a limit (database size, age, or number of
+  drives) and the oldest drives are deleted by themselves when the app starts
+  and when a recording stops. **Purge old drives** deletes by hand, after
+  asking. Drives marked **Keep** in Replay's drive list, drives with notes, and
+  drives that caught a stall are never deleted by a limit.
 - Exporting for the laptop: **F8 Setup → Files → Export hondalog.db** saves to
   **Download/hondalog/** on the radio. Copy it onto a USB stick with the File
   Manager, or pull it with adb:
@@ -139,6 +152,8 @@ keeps the drives.
 | GPS speed says "location is switched off" | Turn on Location in the radio's settings (the same switch its maps app needs). |
 | GPS speed stays on "waiting for a fix" | The radio's GPS antenna isn't plugged in or can't see the sky. Check that the radio's own maps app finds your position. |
 | No GPS box at all | The app is older than 0.2.2 (Setup → Downloads), or the radio has no GPS receiver. |
+| Update now says "GitHub answered …" or stops | The radio has no internet, or the hotspot dropped. Try again; nothing is installed until the whole file has arrived and its checksum matches. |
+| Update now says "Android refused it" | The release APK is signed with a different key than the app on the radio (a test build). Export the drives, uninstall, install the release APK. |
 | Only one USB port and it's taken | Use a powered USB hub. Radios supply little current. |
 
 Developers: [android/README.md](../android/README.md).

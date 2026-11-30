@@ -31,6 +31,8 @@ import { useSession, type ActiveAlarm, type CydStatus, type EcuStatus } from '..
 import { createSimTransport } from '../core/sim/transport';
 import { SqliteDriveStore, driveInfo } from '../core/store/drivestore';
 import type { FileStore } from '../core/store/filestore';
+import { applyRetention, isProtected, retentionPlan, type RetentionPolicy } from '../core/store/library';
+import type { PurgeResult, StorageUsage } from '../ui/setup/deps';
 import { refName, type StoreOptions } from '../core/store/writer';
 import type { ChannelSpec, ChannelState, EcuRead, LinkState, LinkStats, MathSpec, PortInfo, Transport, TransportPicker } from '../core/types';
 import { drivesChanged, setDriveSource } from '../ui/replay/source';
@@ -69,6 +71,8 @@ export interface ControllerOptions {
   ecuPort?: () => string;
   /** Publish to the session store at most this often (Hz, default 10). */
   publishHz?: number;
+  /** The storage limits (Setup > Files > Storage): applied at start-up and whenever a recording stops. null = none. */
+  retention?: () => RetentionPolicy | null;
   /** This device's own GPS receiver (the Android app on the car radio); none in a browser. */
   deviceGps?: DeviceGps | null;
   /** True when no other tab has hondalog.db open (default: a Web Lock held for the page's life). */
@@ -173,6 +177,13 @@ export class AppController {
       if (await (this.opts.soleOwner ?? holdDbLock)()) this.recovered = await this.store.recoverInterrupted();
     } catch (e) {
       this.lastError = `crash recovery: ${(e as Error).message}`;
+    }
+    // The storage limits hold even when no recording ever stops cleanly (the radio loses power with the key).
+    try {
+      const limits = this.opts.retention?.() ?? null;
+      if (limits) await this.purge(limits, false);
+    } catch (e) {
+      this.lastError = `storage limits: ${(e as Error).message}`;
     }
     setDriveSource(this.store);
     await this.useMap(await this.maps.load());
@@ -617,6 +628,7 @@ export class AppController {
         epochUnix,
         port: cyd ? this.cydPortName() : this.transport?.label ?? '',
         ...(poller?.ecuId ? { ecuId: poller.ecuIdText } : cyd?.ecuId ? { ecuId: cyd.ecuIdText } : {}),
+        retention: this.opts.retention?.() ?? null,
       });
     } catch (e) {
       this.lastError = `recorder: ${(e as Error).message}`;
@@ -783,6 +795,50 @@ export class AppController {
   async userDisconnect(): Promise<void> {
     this.autoHold = true;
     await this.disconnect();
+  }
+
+  // ------------------------------------------------------------ storage
+
+  /** What hondalog.db holds now (Setup > Files > Storage). */
+  storageUsage(): StorageUsage {
+    const store = this.store;
+    if (!store) return { dbBytes: 0, drives: 0, captures: 0, oldestUnix: null, kept: 0 };
+    const conn = store.hdb.conn;
+    const [pages, free, pageSize] = ['page_count', 'freelist_count', 'page_size'].map((n) => Number(conn.get(`PRAGMA ${n}`)![0]));
+    const entries = store.entries();
+    const drives = entries.filter((e) => e.kind === 'drive');
+    const started = drives.map((e) => e.startedUnix).filter((t) => t > 0);
+    return {
+      dbBytes: (pages! - free!) * pageSize!,
+      drives: drives.length,
+      captures: entries.length - drives.length,
+      oldestUnix: started.length ? Math.min(...started) : null,
+      kept: drives.filter((e) => isProtected(e) || e.captures > 0).length,
+    };
+  }
+
+  /** The drives a policy would delete (oldest first) and about how many bytes that frees. */
+  storagePlan(policy: RetentionPolicy): PurgeResult {
+    const store = this.store;
+    if (!store) return { names: [], bytes: 0 };
+    const names = retentionPlan(store.hdb, policy).map((r) => r.drive);
+    const drives = store.entries().filter((e) => e.kind === 'drive');
+    const scale = this.storageUsage().dbBytes / (drives.reduce((s, e) => s + e.size, 0) || 1);
+    return { names, bytes: Math.round(scale * drives.filter((e) => names.includes(e.name)).reduce((s, e) => s + e.size, 0)) };
+  }
+
+  /** Delete what the policy lists and give the room back. Never the drive being recorded, a drive marked
+   *  keep (or with notes or tags), nor (unless the policy says so) one that caught a stall. */
+  async purge(policy: RetentionPolicy, announce = true): Promise<PurgeResult> {
+    const store = this.store;
+    if (!store) return { names: [], bytes: 0 };
+    const plan = this.storagePlan(policy);
+    if (!plan.names.length) return plan;
+    const gone = applyRetention(store.hdb, { ...policy, fullVacuum: true }).map((r) => r.drive);
+    await store.persist();
+    drivesChanged();
+    if (announce) useSession.getState().say(`${gone.length} drive${gone.length === 1 ? '' : 's'} deleted`);
+    return { names: gone, bytes: plan.bytes };
   }
 
   // ------------------------------------------------------------ GPS
