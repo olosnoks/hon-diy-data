@@ -160,6 +160,7 @@ export class AppController {
   private deviceGpsStop: (() => void) | null = null;
   /** Monotonic time of the last GPS fix shown (any source), for going stale. */
   private gpsShownAt = -Infinity;
+  private lastFixPos: { lat: number; lon: number } | null = null;
 
   constructor(readonly opts: ControllerOptions) {
     this.maps = new MapStore(opts.files, undefined, opts.shippedMap);
@@ -473,7 +474,7 @@ export class AppController {
   }
 
   private obd2Init(phase: 'start' | 'ok' | 'failed', detail: string, hidden: boolean): void {
-    const keep = 'keep hondalog in front while connecting';
+    const keep = 'keep SkonData in front while connecting';
     const text = phase === 'start' ? `OBD2 5-baud init: ${keep}`
       : phase === 'ok' ? detail
         : hidden ? `OBD2 init failed: the page was hidden (${keep})` : `OBD2 init failed: ${detail}`;
@@ -866,18 +867,33 @@ export class AppController {
     this.gpsFix(t, {
       gps_lat: fix.lat, gps_lon: fix.lon, gps_speed: fix.speedKmh, gps_heading: fix.heading,
       gps_sats: fix.sats === null ? 0 : Math.min(255, Math.max(0, Math.round(fix.sats))), gps_fix: 1, gps_hdop: null, gps_utc: fix.utc,
-    }, 'device', t0 !== null);
+    }, 'device', t0 !== null, { altM: fix.altM, accuracyM: fix.accuracyM });
   }
 
   /** One fix, from any source: into the drive's "gps" stream and onto the screens (GPS speed, satellites). */
-  private gpsFix(t: number, values: Record<string, number | null>, source: 'device' | 'handheld' | 'cyd', record = true): void {
+  private gpsFix(t: number, values: Record<string, number | null>, source: 'device' | 'handheld' | 'cyd', record = true,
+    more: { altM: number | null; accuracyM: number | null } = { altM: null, accuracyM: null }): void {
     if (record) {
       if (source === 'cyd') this.live?.feedGps(t, values);          // the stream's default source "gps", as the desktop's CydPoller
       else this.live?.feedGps(t, values, source);
     }
     this.gpsShownAt = this.clock.now();
     const s = useSession.getState();
-    s.setGps({ source, sats: source === 'device' && !values.gps_sats ? null : values.gps_sats ?? null });
+    const lat = values.gps_lat ?? null, lon = values.gps_lon ?? null;
+    // the trip: fix to fix, while moving (a parked receiver wanders a few metres a minute)
+    const prev = this.lastFixPos;
+    let tripM = s.gps.tripM;
+    if (lat !== null && lon !== null) {
+      if (prev && (values.gps_speed ?? 0) >= 3) {
+        const step = haversineM(prev.lat, prev.lon, lat, lon);
+        if (step < 500) tripM += step;                    // a jump is a lost fix coming back, not driving
+      }
+      this.lastFixPos = { lat, lon };
+    }
+    s.setGps({
+      source, sats: source === 'device' && !values.gps_sats ? null : values.gps_sats ?? null,
+      heading: values.gps_heading ?? null, lat, lon, altM: more.altM, accuracyM: more.accuracyM, tripM,
+    });
     this.showGpsSpeed(t, values.gps_speed ?? null, true);
   }
 
@@ -1065,6 +1081,13 @@ const GPS_SPEED: ChannelSpec = {
   name: 'gps_speed', label: 'GPS speed', addr: 0, length: 1, formula: '', units: 'km/h', min: 0, max: 200, decimals: 0,
   kind: 'value', status: 'verified', rate: 'medium', endian: 'big', source: 'gps', group: 'cyd',
 };
+
+/** Metres between two positions (great circle). */
+export function haversineM(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const rad = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
 
 function gpsValues(fix: CP.GpsRecord): Record<string, number | null> {
   return {

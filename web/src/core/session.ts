@@ -73,6 +73,14 @@ export interface GpsStatus {
   source: '' | 'device' | 'handheld' | 'cyd';
   /** Satellites in the last fix (null: the receiver does not say). */
   sats: number | null;
+  /** The last fix (null: none yet, or the receiver does not say). Heading in degrees from north, the rest in metres. */
+  heading: number | null;
+  lat: number | null;
+  lon: number | null;
+  altM: number | null;
+  accuracyM: number | null;
+  /** Distance driven by GPS since the app started, metres. */
+  tripM: number;
   /** This device's receiver: '' = none here (a browser), else what it is doing (ok, asking, denied, off, none, stopped). */
   device: '' | 'ok' | 'asking' | 'denied' | 'off' | 'none' | 'stopped';
 }
@@ -258,7 +266,7 @@ export function initialSession(): SessionData {
     panel: null,
     ecu: { state: 'stopped', rateHz: 0, errors: 0, simulated: false, obd2: false },
     cyd: { state: 'off', mode: 'off', sdLogging: false, mapMatch: null },
-    gps: { source: '', sats: null, device: '' },
+    gps: { source: '', sats: null, heading: null, lat: null, lon: null, altM: null, accuracyM: null, tripM: 0, device: '' },
     stall: { state: 'off', bufferS: 0, preS: 20, postS: 5, postLeftS: 0, count: 0, lastFile: null },
     channels: {},
     history: {},

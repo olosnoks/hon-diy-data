@@ -27,8 +27,8 @@ afterEach(async () => {
 describe('the Android GPS bridge', () => {
   it('parses a fix: m/s to km/h, ms to s, missing fields as null', () => {
     const fix = parseDeviceFix(JSON.stringify({ lat: 41.5, lon: -93.6, speed: 10, bearing: 271.5, accuracy: 4, utc: 1796000000000, sats: 9, ageMs: 120 }));
-    expect(fix).toEqual({ lat: 41.5, lon: -93.6, speedKmh: 36, heading: 271.5, sats: 9, accuracyM: 4, utc: 1796000000, ageS: 0.12 });
-    expect(parseDeviceFix('{"lat":41.5,"lon":-93.6}')).toEqual({ lat: 41.5, lon: -93.6, speedKmh: null, heading: null, sats: null, accuracyM: null, utc: null, ageS: 0 });
+    expect(fix).toEqual({ lat: 41.5, lon: -93.6, speedKmh: 36, heading: 271.5, sats: 9, accuracyM: 4, altM: null, utc: 1796000000, ageS: 0.12 });
+    expect(parseDeviceFix('{"lat":41.5,"lon":-93.6}')).toEqual({ lat: 41.5, lon: -93.6, speedKmh: null, heading: null, sats: null, accuracyM: null, altM: null, utc: null, ageS: 0 });
     expect(parseDeviceFix('{"lat":141.5,"lon":-93.6}')).toBeNull();
     expect(parseDeviceFix('{"lon":-93.6}')).toBeNull();
     expect(parseDeviceFix('not json')).toBeNull();
@@ -64,12 +64,12 @@ describe('AppController with a device GPS', () => {
     await app.init();
     expect(send).not.toBeNull();
     state!('ok');
-    expect(useSession.getState().gps).toEqual({ source: '', sats: null, device: 'ok' });
+    expect(useSession.getState().gps).toMatchObject({ source: '', sats: null, device: 'ok', tripM: 0 });
 
-    const fix = (i: number): DeviceFix => ({ lat: 41.5 + i * 1e-4, lon: -93.6, speedKmh: 40 + i, heading: 90, sats: 8, accuracyM: 5, utc: 1796000000 + i, ageS: 0.1 });
+    const fix = (i: number): DeviceFix => ({ lat: 41.5 + i * 1e-4, lon: -93.6, speedKmh: 40 + i, heading: 90, sats: 8, accuracyM: 5, altM: 290, utc: 1796000000 + i, ageS: 0.1 });
     // no ECU source yet: shown, nothing to record into
     send!(fix(0));
-    expect(useSession.getState().gps).toEqual({ source: 'device', sats: 8, device: 'ok' });
+    expect(useSession.getState().gps).toMatchObject({ source: 'device', sats: 8, device: 'ok', heading: 90, altM: 290, accuracyM: 5, lat: 41.5 });
     expect(useSession.getState().channels.gps_speed!.value).toBe(40);
 
     await app.connect({ kind: 'sim' });

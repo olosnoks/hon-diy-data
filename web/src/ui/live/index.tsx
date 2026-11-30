@@ -43,7 +43,7 @@ function Group({ group }: { group: GroupDef }) {
   const [boxRef, box] = useBox();
   const sub = useSession((s) => group.sub(s));
   const title = useSession((s) => group.titleFor?.(s) ?? group.title);
-  const tiles = useSession(useShallow((s) => tilesFor(group, s.channels, s.cyd.state !== 'off').map((d) => d.name)));
+  const tiles = useSession(useShallow((s) => tilesFor(group, s.channels).map((d) => d.name)));
   const defs = tiles.map((n) => group.tiles.find((d) => d.name === n) ?? { name: n });
   const gap = compact ? 4 : 6;
   const padX = compact ? 6 : 10, padY = compact ? 4 : 8;

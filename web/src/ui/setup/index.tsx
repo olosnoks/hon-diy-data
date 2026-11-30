@@ -132,7 +132,7 @@ function ConnectionCard(props: { connection: ConnectionControl; picker: Transpor
         <Button onClick={() => void run(() => props.connection.disconnect())} disabled={!current}>Disconnect</Button>
       </div>
       {!noCyd && <Note>With no KKL cable on the laptop the app reads the ECU through the CYD (its own K-line cable, over its USB-C); a KKL cable plugged in takes over.</Note>}
-      <Note>An OBD2 (ISO 9141-2) slow init takes about 3 s: keep hondalog in front while it connects (a hidden tab slows its timers and the init fails).</Note>
+      <Note>An OBD2 (ISO 9141-2) slow init takes about 3 s: keep SkonData in front while it connects (a hidden tab slows its timers and the init fails).</Note>
       {msg && <Note style={{ color: t.alarm }}>{msg}</Note>}
     </Card>
   );
@@ -276,7 +276,7 @@ function AboutTab(props: { versions: Record<string, string>; platform: PlatformF
   const map = tryParse(props.mapText).map;
   const cyd = useSession((s) => s.cyd);
   const rows: [string, string][] = [
-    ...Object.entries(props.versions).map(([k, v]) => [k === 'app' ? 'hondalog (web)' : k, v] as [string, string]),
+    ...Object.entries(props.versions).map(([k, v]) => [k === 'app' ? 'SkonData (web)' : k, v] as [string, string]),
     ['platform', `${props.platform.platform} · serial ${props.platform.serial} · files ${props.platform.files}`],
     ['address map', map ? `${map.version} #${map.hash}` : 'does not load'],
     ['CYD firmware', cyd.hello ? `${cyd.hello.fw} (${cyd.hello.variant}, map #${cyd.hello.mapHash})` : 'not connected'],

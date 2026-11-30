@@ -97,7 +97,7 @@ export function updateText(e: UpdateEvent | null): string {
   if (e.kind === 'error') return `Not updated: ${e.message}`;
   if (e.kind === 'progress') return e.total > 0 ? `Downloading ${sizeText(e.done)} of ${sizeText(e.total)} (${Math.floor((e.done / e.total) * 100)} %)` : `Downloading ${sizeText(e.done)}`;
   return ({ downloading: 'Downloading…', checking: 'Checking the download against the release…', confirm: 'Handing it to Android…',
-    installing: "Android asks to install it: tap Update (the first time, allow hondalog to install apps, then come back). hondalog closes and reopens." } as const)[e.state];
+    installing: "Android asks to install it: tap Update (the first time, allow SkonData to install apps, then come back). SkonData closes and reopens." } as const)[e.state];
 }
 
 export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; updater?: AppUpdater | null }) {
@@ -135,7 +135,7 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; u
 
   return (
     <Card
-      title={release ? `Downloads · ${release.name || `hondalog ${latest}`}` : 'Downloads'}
+      title={release ? `Downloads · ${(release.name ?? '').replace(/^hondalog\b/i, 'SkonData') || `SkonData ${latest}`}` : 'Downloads'}
       right={<Button onClick={load} disabled={state === 'loading'} testId="downloads-refresh">{state === 'loading' ? 'Checking…' : 'Check again'}</Button>}
       style={{ maxWidth: 1100 }}
     >

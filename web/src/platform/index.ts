@@ -87,7 +87,7 @@ export function capabilities(): Capabilities {
   if (serial === 'none') {
     notes.push(
       isAndroid()
-        ? 'This browser has no WebUSB. Use Chrome on Android (or the hondalog app) to talk to the cable.'
+        ? 'This browser has no WebUSB. Use Chrome on Android (or the SkonData app) to talk to the cable.'
         : 'Web Serial is not available in this browser. Use Chrome or Edge on a desktop to talk to the cable; the simulator works everywhere.',
     );
   } else if (serial === 'webusb' && isNativeApp()) {

@@ -106,7 +106,8 @@ export function PowerView({ t, drive, focus, header, save = saveText }: PowerVie
   useEffect(() => {
     setCompare(null);
     setPicking(false);
-    setSelected(pulls.find((p) => p.quality === 'full')?.id ?? pulls[0]?.id ?? null);
+    // a followed drive is read again every few seconds: the pull being looked at stays selected
+    setSelected((cur) => (cur && pulls.some((p) => p.id === cur) ? cur : pulls.find((p) => p.quality === 'full')?.id ?? pulls[0]?.id ?? null));
   }, [pulls]);
 
   useEffect(() => {
@@ -298,7 +299,8 @@ export default function PowerScreen() {
   const ds = useDrive(focus?.drive ?? null);
   const header = (
     <div style={{ marginBottom: 6 }}>
-      <DriveSelect t={t} drives={ds.drives} value={ds.name} onChange={ds.open} />
+      <DriveSelect t={t} drives={ds.drives} value={ds.name} onChange={ds.open} live={ds.live} recording={ds.recording} onLive={ds.follow} />
+      {ds.live && <div data-testid="power-live" style={{ fontSize: 11.5, color: t.ok, fontWeight: 700 }}>LIVE: pulls from this drive appear as you make them. Pick a drive to look at an old one.</div>}
       {ds.loading && <div style={{ fontSize: 11.5, color: t.fg2 }}>Loading…</div>}
       {ds.error && <div style={{ fontSize: 11.5, color: t.alarm }}>{ds.error}</div>}
     </div>

@@ -108,10 +108,12 @@ export interface GpsViewProps {
   stallPins?: (kinds: 'stalls' | 'all') => Promise<StallPin[]>;
   onOpenInReplay?(drive: string, t: number): void;
   save?: SaveFn;
+  /** The drive is the one being recorded, read again every few seconds: the cursor sits on the newest fix. */
+  live?: boolean;
 }
 
 export function GpsView(props: GpsViewProps) {
-  const { t, drive, header, tiles, settings, onSettings, units = 'metric', focusT, save = saveText } = props;
+  const { t, drive, header, tiles, settings, onSettings, units = 'metric', focusT, save = saveText, live = false } = props;
   const [mode, setMode] = useState<'drive' | 'stalls'>('drive');
   const [colour, setColour] = useState('speed');
   const [cursorT, setCursorT] = useState<number | null>(null);
@@ -133,7 +135,8 @@ export function GpsView(props: GpsViewProps) {
     return { values, lo, hi, diverging, units: channelUnits(drive, cid) };
   }, [drive, track, cid]);
 
-  useEffect(() => { setCursorT(null); }, [drive]);
+  // another drive: the cursor starts over (not on a refresh of the same, followed drive)
+  useEffect(() => { setCursorT(null); }, [drive?.info.name]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (focusT) { setMode('drive'); setCursorT(focusT.t); } }, [focusT?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -146,7 +149,8 @@ export function GpsView(props: GpsViewProps) {
     return () => { live = false; };
   }, [mode, kinds, props.stallPins]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const cursor: Position | null = cursorT != null ? track.at(cursorT) : null;
+  const atNow = live && cursorT == null && !track.empty;
+  const cursor: Position | null = cursorT != null ? track.at(cursorT) : atNow ? track.at(track.t[track.length - 1]!) : null;
 
   const mapPins: MapPin[] = useMemo(() => {
     if (mode === 'stalls') {
@@ -206,7 +210,8 @@ export function GpsView(props: GpsViewProps) {
   const caption = mode === 'stalls'
     ? (pins.length ? `${pins.filter((p) => p.lat != null).length} of ${pins.length} placed. Octagon = stall, square = dropout, diamond = other capture. Click a pin to open it in Replay.` : loadingPins ? 'Reading the captures…' : 'None match yet.')
     : !drive ? 'Pick a drive; its GPS track shows here.'
-      : track.empty ? 'No GPS in this drive: the GPS comes from the handheld (its SD card, or live over the CYD link).'
+      : track.empty ? (live ? 'Live: no GPS fix in this drive yet. The track appears here as you drive.' : 'No GPS in this drive.')
+        : live ? `Live: following the drive being recorded, coloured by ${cid ? labelOf(drive, cid) : 'nothing'}. Pick a drive in the list to look at an old one.`
         : `Coloured by ${cid ? labelOf(drive, cid) : 'nothing (not in this drive)'}. Click the track to put the cursor there.`;
   const channels = channelsOf(drive);
   const cursorValue = (() => {
@@ -273,7 +278,7 @@ export function GpsView(props: GpsViewProps) {
             </div>
           </Section>
           <Section t={t}>
-            <H2>AT THE CURSOR</H2>
+            <H2>{atNow ? 'NOW' : 'AT THE CURSOR'}</H2>
             {cursor ? <>
               <Row label="Time">{signed(cursor.t)} s</Row>
               <Row label="GPS speed">{speedText(cursor.speedKmh, units)}</Row>
@@ -393,7 +398,7 @@ export default function GpsScreen() {
   const stallPins = useMemo(() => (kinds: 'stalls' | 'all') => loadStallPins(source as DriveSource, kinds), [source]);
   const header = (
     <div>
-      <DriveSelect t={t} drives={ds.drives} value={ds.name} onChange={ds.open} />
+      <DriveSelect t={t} drives={ds.drives} value={ds.name} onChange={ds.open} live={ds.live} recording={ds.recording} onLive={ds.follow} />
       {ds.loading && <div style={{ fontSize: 11.5, color: t.fg2 }}>Loading…</div>}
       {ds.error && <div style={{ fontSize: 11.5, color: t.alarm }}>{ds.error}</div>}
     </div>
@@ -401,6 +406,6 @@ export default function GpsScreen() {
   return (
     <GpsView t={t} drive={ds.drive} header={header} tiles={tiles} settings={settings} onSettings={onSettings}
       onClearCache={tiles.clear} cacheBytes={tiles.bytes} units={units}
-      focusT={focus && focus.drive === ds.name ? focus : null} stallPins={stallPins} onOpenInReplay={openInReplay} />
+      focusT={focus && focus.drive === ds.name ? focus : null} stallPins={stallPins} onOpenInReplay={openInReplay} live={ds.live} />
   );
 }

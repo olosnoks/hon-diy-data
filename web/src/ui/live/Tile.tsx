@@ -91,7 +91,7 @@ export const Tile = memo(function Tile({ def }: { def: TileDef }) {
       )}
       <div style={{ fontSize: (compact ? 10.5 : 11) * small, lineHeight: compact ? 1.2 : undefined, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0, marginTop: derived ? 'auto' : undefined,
         color: alarm ? t.onAlarm : noteWarn ? t.alarm : t.fg2 }}>
-        {missing ? 'not in address map' : note || ' '}
+        {missing ? def.missingNote ?? 'not in address map' : note || ' '}
       </div>
     </div>
   );

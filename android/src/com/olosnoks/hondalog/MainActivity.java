@@ -264,8 +264,8 @@ public final class MainActivity extends Activity implements Bridge.Host {
         if (v < 0 || v >= MIN_WEBVIEW) return;
         new AlertDialog.Builder(this)
                 .setTitle("Android System WebView is too old")
-                .setMessage("This radio's WebView is version " + v + "; hondalog needs " + MIN_WEBVIEW
-                        + " or newer. Update \"Android System WebView\" (Play Store, or install its APK), then reopen hondalog.")
+                .setMessage("This radio's WebView is version " + v + "; SkonData needs " + MIN_WEBVIEW
+                        + " or newer. Update \"Android System WebView\" (Play Store, or install its APK), then reopen SkonData.")
                 .setPositiveButton("OK", null)
                 .show();
     }
@@ -278,7 +278,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
                     @Override public void onReceiveValue(String n) {
                         if (!"0".equals(n)) return;
                         new AlertDialog.Builder(MainActivity.this)
-                                .setTitle("hondalog did not start")
+                                .setTitle("SkonData did not start")
                                 .setMessage("The app screen stayed empty. WebView version " + webViewMajor(MainActivity.this)
                                         + " (needs " + MIN_WEBVIEW + "+). Connect the radio to a PC with adb and open chrome://inspect to see the error.")
                                 .setPositiveButton("Reload", new android.content.DialogInterface.OnClickListener() {
@@ -300,7 +300,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
         box.setPadding(pad, pad, pad, 0);
 
         final CheckBox auto = new CheckBox(this);
-        auto.setText("Start hondalog with the radio");
+        auto.setText("Start SkonData with the radio");
         auto.setChecked(p.getBoolean(PREF_AUTOSTART, false));
         box.addView(auto);
 
@@ -319,7 +319,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
         box.addView(t);
 
         AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle("hondalog app settings")
+                .setTitle("SkonData app settings")
                 .setView(box)
                 .setPositiveButton("Done", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {

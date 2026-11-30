@@ -52,7 +52,7 @@ public final class DashService extends Service {
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return Compat.builder(this)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("hondalog")
+                .setContentTitle("SkonData")
                 .setContentText("Reading the ECU and logging, also behind other apps")
                 .setOngoing(true)
                 .setShowWhen(false)

@@ -20,6 +20,8 @@ export interface DeviceFix {
   sats: number | null;
   /** Horizontal accuracy, metres. */
   accuracyM: number | null;
+  /** Height above the ellipsoid, metres. */
+  altM: number | null;
   /** Satellite time, unix seconds. */
   utc: number | null;
   /** How old the fix was when it reached the page, seconds. */
@@ -59,6 +61,7 @@ export function parseDeviceFix(json: string): DeviceFix | null {
     heading: num(o.bearing),
     sats: num(o.sats),
     accuracyM: num(o.accuracy),
+    altM: num(o.altitude),
     utc: utc !== null && utc > 0 ? utc / 1000 : null,
     ageS: age === null ? 0 : Math.min(Math.max(age, 0), 10000) / 1000,
   };

@@ -80,7 +80,7 @@ export class NativeFileStore implements FileStore {
   readonly persistent = true;
 
   constructor(private readonly b: NativeFiles = bridge()!) {
-    if (!b) throw new Error('not running inside the hondalog app');
+    if (!b) throw new Error('not running inside the SkonData app');
   }
 
   async read(name: string): Promise<Uint8Array | null> {

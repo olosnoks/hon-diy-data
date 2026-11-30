@@ -16,6 +16,7 @@
  * columns and text scale from the room it has.
  */
 import type { SessionData } from '../../core/session';
+import { gearOfRatio } from '../../core/analysis/gear';
 import { formatBound } from '../shell/format';
 
 export type Ctx = SessionData;
@@ -28,8 +29,8 @@ export interface TileDef {
   note?: string | ((s: Ctx) => string);
   /** Draw the note in the alarm colour (a known problem, not an alarm). */
   noteWarn?: boolean | ((s: Ctx) => boolean);
-  /** Only with a CYD connected (its SD log, link and stall count). */
-  cydOnly?: boolean;
+  /** What the tile says while its channel is not there (default: not in address map). */
+  missingNote?: string;
   /** A derived tile or a value shown as words (gear N). */
   display?: (s: Ctx) => { text: string; unit?: string; verified?: boolean } | null;
 }
@@ -57,8 +58,24 @@ const bound = (s: Ctx, name: string, which: 'min' | 'max'): string => {
 
 export const GEAR_WORD = ['N', '1', '2', '3', '4', '5'];
 
-/** A map is known and no CYD is connected: the CYD group shows only what else feeds it (this device's GPS). */
-const cydOff = (s: Ctx): boolean => s.cyd.state === 'off' && Object.keys(s.channels).length > 0;
+/** The gear now, from rpm ÷ ECU speed against the car's measured ratios (core/analysis/gear.ts). */
+function gearNow(s: Ctx): { text: string; note: string } {
+  const rpm = v(s, 'rpm'), vss = v(s, 'vss');
+  if (rpm === null || vss === null) return { text: '---', note: '' };
+  if (vss < 1) return { text: '—', note: 'stopped' };
+  if (vss < 5) return { text: '—', note: 'crawling' };
+  const g = gearOfRatio(rpm / vss, undefined, 0.08);
+  return g ? { text: String(g), note: 'from rpm ÷ speed' } : { text: 'N', note: 'clutch in, neutral or shifting' };
+}
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+export function compass(deg: number): string {
+  return COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]!;
+}
+
+function lengthText(m: number, units: Ctx['units']): string {
+  return units === 'imperial' ? `${Math.round(m / 0.3048)} ft` : `${Math.round(m)} m`;
+}
 
 const NO_FIX: Record<string, string> = {
   denied: 'location not allowed', off: 'location is switched off', none: 'no GPS receiver', asking: 'allow location', ok: 'waiting for a fix',
@@ -155,31 +172,48 @@ export const GROUPS: GroupDef[] = [
     ],
   },
   {
-    id: 'cyd', title: 'CYD · BLACK BOX',
-    titleFor: (s) => (cydOff(s) ? 'GPS' : 'CYD · BLACK BOX'),
-    sub: (s) => (cydOff(s) ? (s.gps.device !== '' ? "this device's receiver" : '') : 'GPS, its own SD log and stall catcher'),
+    id: 'gps', title: 'GPS · TRIP',
+    sub: (s) => (s.gps.source === 'device' ? "this device's receiver" : s.gps.source !== '' ? 'from the CYD' : NO_FIX[s.gps.device] ?? 'no GPS here'),
     tiles: [
-      { name: 'gps_speed', label: 'GPS speed', note: gpsNote, noteWarn: (s) => s.gps.source === '' && (s.gps.device === 'denied' || s.gps.device === 'off') },
+      { name: 'gps_speed', label: 'GPS speed', missingNote: 'no GPS fix', note: gpsNote, noteWarn: (s) => s.gps.source === '' && (s.gps.device === 'denied' || s.gps.device === 'off') },
       {
-        name: 'gear', label: 'Gear', note: 'from rpm ÷ speed',
-        display: (s) => { const g = v(s, 'gear'); return g === null ? null : { text: GEAR_WORD[Math.round(g)] ?? String(Math.round(g)) }; },
-      },
-      { name: 'trip', label: 'Trip' },
-      {
-        name: 'cyd_sd', label: 'CYD SD log', cydOnly: true,
-        display: (s) => (s.cyd.state === 'off' ? null : { text: s.cyd.sdLogging ? 'REC' : 'OFF', verified: true }),
-        note: (s) => [s.cyd.sdDrive !== undefined ? `drive ${s.cyd.sdDrive}` : '', s.cyd.sdFreeGb !== undefined ? `${s.cyd.sdFreeGb} GB free` : ''].filter(Boolean).join(' · '),
+        name: 'gear', label: 'Gear',
+        display: (s) => ({ text: gearNow(s).text }),
+        note: (s) => gearNow(s).note,
       },
       {
-        name: 'cyd_link', label: 'CYD link', cydOnly: true,
-        display: (s) => (s.cyd.state === 'off' ? null : { text: s.cyd.state === 'ok' ? s.cyd.mode.toUpperCase() : s.cyd.state.toUpperCase(), verified: true }),
-        note: (s) => (s.cyd.mapHash ? `map #${s.cyd.mapHash} ${s.cyd.mapMatch === false ? '✗ mismatch' : s.cyd.mapMatch ? '✓' : ''}`.trim() : ''),
-        noteWarn: (s) => s.cyd.mapMatch === false,
+        name: 'gps_heading', label: 'Heading',
+        display: (s) => (s.gps.heading === null || s.gps.source === '' ? { text: '---' } : { text: `${Math.round(s.gps.heading) % 360}°`, unit: compass(s.gps.heading), verified: true }),
       },
       {
-        name: 'cyd_stalls', label: 'CYD stalls', cydOnly: true,
-        display: (s) => (s.cyd.state === 'off' ? null : { text: String(s.stall.count), verified: true }),
-        note: (s) => (s.cyd.state === 'off' ? '' : s.stall.state),
+        name: 'gps_sats', label: 'Satellites',
+        display: (s) => (s.gps.sats === null || s.gps.source === '' ? { text: '---' } : { text: String(s.gps.sats), verified: true }),
+        note: (s) => (s.gps.accuracyM !== null && s.gps.source !== '' ? `within ${lengthText(s.gps.accuracyM, s.units)}` : ''),
+      },
+      {
+        name: 'gps_alt', label: 'Altitude',
+        display: (s) => (s.gps.altM === null || s.gps.source === '' ? { text: '---' }
+          : s.units === 'imperial' ? { text: String(Math.round(s.gps.altM / 0.3048)), unit: 'ft', verified: true } : { text: String(Math.round(s.gps.altM)), unit: 'm', verified: true }),
+      },
+      {
+        name: 'speed_diff', label: 'Speedo − GPS',
+        display: (s) => {
+          const ecu = v(s, 'vss'), gps = v(s, 'gps_speed');
+          if (ecu === null || gps === null) return { text: '---' };
+          const d = (ecu - gps) / (s.units === 'imperial' ? 1.609344 : 1);
+          return { text: `${d > 0.05 ? '+' : d < -0.05 ? '−' : ''}${Math.abs(d).toFixed(1)}`, unit: s.units === 'imperial' ? 'mph' : 'km/h' };
+        },
+        note: 'ECU speed against GPS',
+      },
+      {
+        name: 'trip', label: 'Trip',
+        display: (s) => (s.units === 'imperial' ? { text: (s.gps.tripM / 1609.344).toFixed(1), unit: 'mi', verified: true } : { text: (s.gps.tripM / 1000).toFixed(1), unit: 'km', verified: true }),
+        note: 'by GPS since the app started',
+      },
+      {
+        name: 'stalls', label: 'Stalls caught',
+        display: (s) => ({ text: String(s.stall.count), verified: true }),
+        note: (s) => `catcher ${s.stall.state}`,
       },
     ],
   },
@@ -206,13 +240,11 @@ export const FALLBACK: Record<string, string> = { load: 'load_ecu', o2_post: 'o2
 /** Read into another tile's note, never a tile of their own (desktop CONSUMED). */
 export const CONSUMED = ['gps_lat', 'gps_lon', 'gps_heading', 'gps_sats', 'gps_fix'];
 
-/** The group's tiles: the table's channels the map has. The CYD group's worked-out tiles show
- *  always while a CYD is connected (`cydOn`); with none, only the channels something else feeds. */
-export function tilesFor(group: GroupDef, channels: Ctx['channels'], cydOn = true): TileDef[] {
+/** The group's tiles: the table's channels the map has; the worked-out tiles (gear, trip, GPS) always. */
+export function tilesFor(group: GroupDef, channels: Ctx['channels']): TileDef[] {
   const known = Object.keys(channels).length > 0;
   return group.tiles.filter((d) => {
-    if (group.id === 'cyd') return cydOn || !known || (!d.cydOnly && !!channels[d.name]);
-    if (d.display) return true;
+    if (d.display || group.id === 'gps') return true;
     const first = FALLBACK[d.name];
     if (!known) return !first;                  // no map yet: the first choices, as placeholders
     if (first && channels[first]) return false;
@@ -228,17 +260,11 @@ export function unplacedChannels(channels: Ctx['channels']): string[] {
 }
 
 /** The groups down each of the three screen columns. */
-export const COLUMNS: string[][] = [['engine', 'electrical'], ['idle', 'ignition'], ['fuel', 'cyd']];
+export const COLUMNS: string[][] = [['engine', 'ignition', 'electrical'], ['idle', 'gps'], ['fuel']];
 
-const CYD_CHANNELS = ['gps_speed', 'gear', 'trip'];
-
-/** A group with nothing to show is left out: no tiles, or the CYD group with no CYD and none of its channels. */
-export function groupShown(group: GroupDef, s: Pick<Ctx, 'channels' | 'cyd'>): boolean {
-  if (group.id === 'cyd') {
-    if (Object.keys(s.channels).length === 0) return true;      // no map yet: the placeholders
-    return s.cyd.state !== 'off' || CYD_CHANNELS.some((n) => !!s.channels[n]);
-  }
-  return tilesFor(group, s.channels, s.cyd.state !== 'off').length > 0;
+/** A group with nothing to show is left out (a map without any of its channels). */
+export function groupShown(group: GroupDef, s: Pick<Ctx, 'channels'>): boolean {
+  return tilesFor(group, s.channels).length > 0;
 }
 
 /** The share of its column's height a group asks for. */

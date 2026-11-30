@@ -27,7 +27,7 @@ final class Compat {
         try {
             Class<?> ch = Class.forName("android.app.NotificationChannel");
             Object channel = ch.getConstructor(String.class, CharSequence.class, int.class)
-                    .newInstance(CHANNEL, "hondalog logging", 2 /* IMPORTANCE_LOW */);
+                    .newInstance(CHANNEL, "SkonData logging", 2 /* IMPORTANCE_LOW */);
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             NotificationManager.class.getMethod("createNotificationChannel", ch).invoke(nm, channel);
         } catch (Exception ignored) {

@@ -166,7 +166,7 @@ export function TopBar() {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', padding: narrow ? '0 8px' : '0 14px', fontWeight: 800, fontSize: narrow ? 13 : 15, borderRight: `2px solid ${t.rule}` }}>
-        HONDALOG
+        SKONDATA
       </div>
       <nav role="tablist" aria-label="Screens" style={{ display: 'flex', alignItems: 'stretch' }}>
         {SCREENS.map((s) => {

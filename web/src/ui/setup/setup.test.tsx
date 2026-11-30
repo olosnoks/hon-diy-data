@@ -151,7 +151,7 @@ describe('F8 Setup screen', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
     expect(screen.getByTestId('map-in-use').textContent).toMatch(/test-1 #/);
     fireEvent.click(screen.getByRole('tab', { name: 'About' }));
-    expect(screen.getByText('hondalog (web)')).toBeTruthy();
+    expect(screen.getByText('SkonData (web)')).toBeTruthy();
   });
 
   it('says so when the CYD module is not wired', () => {

@@ -1,12 +1,21 @@
 /**
  * The drive F5 Power and F6 GPS work on: the list from the shared drive
  * source (the same one Replay and Events use), the chosen drive loaded.
- * Starts on the drive open in Replay, else the newest whole drive.
+ *
+ * Live: while a drive is being recorded and the owner has not picked one,
+ * the screens follow that drive, read again every few seconds (what the
+ * recorder has written so far). Picking a drive, or coming from another
+ * screen's "show on the map" / "open in Power", stops following; "Live" in
+ * the drive list starts it again. With nothing recording they start on the
+ * drive open in Replay, else the newest whole drive.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DriveInfo, LoadedDrive } from '../../core/types';
 import { useDriveSource } from '../replay/source';
 import { useSession } from '../../core/session';
+
+/** A followed drive is read again this often (seconds), or five times as long as the last read took if that is more. */
+export const LIVE_REFRESH_S = 5;
 
 export interface DriveState {
   drives: DriveInfo[];
@@ -15,7 +24,13 @@ export interface DriveState {
   loading: boolean;
   error: string | null;
   demo: boolean;
+  /** Following the drive being recorded. */
+  live: boolean;
+  /** The drive being recorded (null: none), for the "Live" entry of the drive list. */
+  recording: string | null;
   open(name: string): void;
+  /** Follow the drive being recorded again. */
+  follow(): void;
 }
 
 export function newestDrive(drives: DriveInfo[]): string | null {
@@ -24,18 +39,23 @@ export function newestDrive(drives: DriveInfo[]): string | null {
   return pool.length ? [...pool].sort((a, b) => b.startedUnix - a.startedUnix)[0]!.name : null;
 }
 
-export function useDrive(want: string | null = null): DriveState {
+export function useDrive(want: string | null = null, refreshS = LIVE_REFRESH_S): DriveState {
   const { source, demo, version } = useDriveSource();
+  const recording = useSession((s) => (s.recording.active ? s.recording.drive?.name ?? null : null));
   const [drives, setDrives] = useState<DriveInfo[]>([]);
   const [name, setName] = useState<string | null>(null);
   const [drive, setDrive] = useState<LoadedDrive | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState(want !== null);       // opened from another screen's request: not following
+  const [tick, setTick] = useState(0);
+  const shown = useRef<string | null>(null);
+  const live = !picked && recording !== null;
 
   useEffect(() => {
-    let live = true;
+    let alive = true;
     source.listDrives().then((list) => {
-      if (!live) return;
+      if (!alive) return;
       setDrives(list);
       setName((cur) => {
         if (cur && list.some((d) => d.name === cur)) return cur;
@@ -43,24 +63,41 @@ export function useDrive(want: string | null = null): DriveState {
         if (replay && list.some((d) => d.name === replay)) return replay;
         return newestDrive(list);
       });
-    }).catch((e: unknown) => live && setError(String(e)));
-    return () => { live = false; };
+    }).catch((e: unknown) => alive && setError(String(e)));
+    return () => { alive = false; };
   }, [source, version]);
 
+  // another screen asked for a drive: that is a pick
   useEffect(() => {
-    if (want) setName(want);
+    if (want) { setName(want); setPicked(true); }
   }, [want]);
 
+  // following: the drive being recorded is the one shown
   useEffect(() => {
-    if (!name) { setDrive(null); return; }
-    let live = true;
-    setLoading(true);
-    setError(null);
-    source.loadDrive(name).then((d) => { if (live) setDrive(d); })
-      .catch((e: unknown) => { if (live) { setDrive(null); setError(String(e instanceof Error ? e.message : e)); } })
-      .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, [source, name, version]);
+    if (live && recording) setName(recording);
+  }, [live, recording]);
 
-  return { drives, name, drive, loading, error, demo, open: setName };
+  useEffect(() => {
+    if (!name) { setDrive(null); shown.current = null; return; }
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const again = shown.current === name;          // a refresh of the followed drive: keep what is on screen meanwhile
+    if (!again) setLoading(true);
+    setError(null);
+    const t0 = Date.now();
+    source.loadDrive(name).then((d) => { if (alive) { setDrive(d); shown.current = name; } })
+      .catch((e: unknown) => { if (alive && !again) { setDrive(null); setError(String(e instanceof Error ? e.message : e)); } })
+      .finally(() => {
+        if (!alive) return;
+        setLoading(false);
+        if (live && name === recording) {
+          timer = setTimeout(() => setTick((n) => n + 1), Math.max(refreshS * 1000, (Date.now() - t0) * 5));
+        }
+      });
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [source, name, version, tick, live, recording, refreshS]);
+
+  const open = useCallback((n: string) => { setPicked(true); setName(n); }, []);
+  const follow = useCallback(() => setPicked(false), []);
+  return { drives, name, drive, loading, error, demo, live, recording, open, follow };
 }

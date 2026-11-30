@@ -9,6 +9,22 @@ against the simulators and the host builds of the firmware cores.
 
 ## Unreleased
 
+### Version 0.2.4
+
+- **The app is called SkonData** on screen: the top bar, the page and PWA name, the Android app's label, its notification
+  and its dialogs. Nothing an install depends on changed: the Android package is still `com.olosnoks.hondalog` (so the
+  update installs over hondalog and keeps the drives), the database is still `hondalog.db`, exports still go to
+  `Download/hondalog`, and the Python package, the repository and the site address keep their names.
+- **F1 Live: the CYD cell is gone; a GPS · TRIP section takes its place** (every platform): GPS speed, gear (from rpm ÷
+  ECU speed against the car's measured ratios; N with the clutch in), heading with the compass point, satellites and
+  accuracy, altitude, speedo minus GPS, trip distance by GPS since the app started, and stalls caught with the catcher's
+  state. The fixes carry heading, position, altitude and accuracy into the session for it. Columns: Engine, Ignition,
+  Electrical | Idle control, GPS · trip | Fuel.
+- **F6 GPS and F5 Power are live unless a drive is loaded.** While a drive is being recorded and none has been picked,
+  both follow it: the drive is read again every 5 s (or five times as long as the read took, if that is more), the GPS
+  map's cursor sits on the newest fix ("NOW"), and Power finds pulls as they are made, keeping the selected one. Picking
+  a drive, or coming from "Show on GPS map" / "Open in Power", stops following; "● Live" at the top of the drive list
+  starts it again.
 ### Version 0.2.3
 
 - **The web and Android apps start from the car map.** The P2P map worked out on the car (p2p-guess-7, #8f3b481ce1dd, 59

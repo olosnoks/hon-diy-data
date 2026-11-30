@@ -68,7 +68,7 @@ final class UpdateBridge {
             return;
         }
         if (!allowed(apkUrl) || !apkUrl.endsWith(".apk") || (sumsUrl != null && sumsUrl.length() > 0 && !allowed(sumsUrl))) {
-            event("error", "message", "not a hondalog release file");
+            event("error", "message", "not a SkonData release file");
             return;
         }
         busy = true;
@@ -117,7 +117,7 @@ final class UpdateBridge {
         HttpURLConnection c = open(url);
         try {
             long total = c.getContentLength();
-            if (total > MAX_APK) throw new Exception("the file is too large to be a hondalog APK");
+            if (total > MAX_APK) throw new Exception("the file is too large to be a SkonData APK");
             InputStream in = c.getInputStream();
             OutputStream os = new FileOutputStream(out);
             try {
@@ -127,7 +127,7 @@ final class UpdateBridge {
                 while ((n = in.read(buf)) > 0) {
                     os.write(buf, 0, n);
                     done += n;
-                    if (done > MAX_APK) throw new Exception("the file is too large to be a hondalog APK");
+                    if (done > MAX_APK) throw new Exception("the file is too large to be a SkonData APK");
                     if (done - told >= 256 * 1024) {
                         told = done;
                         progress(done, total);

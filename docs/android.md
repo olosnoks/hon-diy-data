@@ -1,4 +1,7 @@
-# hondalog on the car's Android radio
+# SkonData (hondalog) on the car's Android radio
+
+The app shows as **SkonData** on the radio from 0.2.4 on. Files, folders and
+the project keep the name hondalog, so this guide uses both.
 
 The radio runs the same app as the browser version: Live, Drive, Events,
 Replay, GPS, Bytes and Setup, all on the radio. The KKL cable plugs into one

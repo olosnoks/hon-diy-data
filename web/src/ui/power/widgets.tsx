@@ -79,15 +79,21 @@ export function inputStyle(t: Theme, width = 86): CSSProperties {
   };
 }
 
-export function DriveSelect({ t, drives, value, onChange, label = 'Drive' }: {
+export const LIVE_OPTION = '__live__';
+
+/** The drive list. With a drive being recorded (`recording`) the first entry is "Live": follow it (`onLive`). */
+export function DriveSelect({ t, drives, value, onChange, label = 'Drive', live = false, recording = null, onLive }: {
   t: Theme; drives: DriveInfo[]; value: string | null; onChange(name: string): void; label?: string;
+  live?: boolean; recording?: string | null; onLive?(): void;
 }) {
   const sorted = [...drives].sort((a, b) => b.startedUnix - a.startedUnix);
+  const canLive = !!recording && !!onLive;
   return (
     <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 600 }}>
       <span>{label}</span>
-      <select aria-label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value)}
+      <select aria-label={label} value={canLive && live ? LIVE_OPTION : value ?? ''} onChange={(e) => (e.target.value === LIVE_OPTION ? onLive?.() : onChange(e.target.value))}
         style={{ ...inputStyle(t, 0), flex: 1, minWidth: 0, textAlign: 'left', fontFamily: FONTS.mono }}>
+        {canLive && <option value={LIVE_OPTION}>● Live: the drive being recorded</option>}
         {!value && <option value="">(none)</option>}
         {sorted.map((d) => <option key={d.name} value={d.name}>{d.name}{d.kind !== 'drive' ? ` · ${d.kind}` : ''}</option>)}
       </select>
