@@ -9,7 +9,16 @@ against the simulators and the host builds of the firmware cores.
 
 ## Unreleased
 
-### After 0.2.1 (web only so far, not in an APK yet)
+### Version 0.2.2
+
+- **The Android app uses the head unit's GPS.** `GpsBridge.java` reads the radio's GPS receiver once a second (GPS
+  only, no network location, nothing sent anywhere) and the page records the fixes in the drive's `gps` stream as source
+  `device`, on the ECU source's time axis less the fix's age. F6 GPS, Replay's map and the GPX/KML exports then work
+  with no CYD. F1 Live shows a **GPS** box (GPS speed, satellites, "this device", or why there is no fix: location not
+  allowed, switched off, waiting). A CYD with a fix of its own still wins, as the handheld does over the laptop's
+  location on the desktop. New permission: location (asked on first start). The logging service is a `location`
+  foreground service once it is granted, so fixes keep coming behind other apps. Not yet run on the radio.
+- The GPS speed tile is now fed by every GPS source (the CYD's too), and goes stale 5 s after the last fix.
 
 - **F1 Live fills the screen.** The groups sit in three columns (Engine; Idle control, Ignition, Electrical; Fuel, CYD),
   share each column's height by tile count, and every group sizes its tiles (1 to 4 across, text up to 2.4x) to the room

@@ -132,6 +132,19 @@ describe('LiveScreen', () => {
     expect(screen.getByRole('region', { name: 'CYD · BLACK BOX' })).toBeTruthy();
   });
 
+  it("with no CYD but this device's GPS, the group is GPS with only the GPS speed tile", () => {
+    feed(5, ['gear', 'trip']);
+    useSession.getState().setGps({ source: 'device', sats: 9, device: 'ok' });
+    render(<LiveScreen />);
+    const gps = screen.getByRole('region', { name: 'GPS' });
+    expect(within(gps).getByText("this device's receiver")).toBeTruthy();
+    expect(within(screen.getByTestId('tile-gps_speed')).getByText('9 sats · this device')).toBeTruthy();
+    expect(screen.queryByTestId('tile-cyd_sd')).toBeNull();
+    expect(screen.queryByTestId('tile-gear')).toBeNull();
+    act(() => { useSession.getState().setGps({ source: '', sats: null, device: 'denied' }); });
+    expect(within(screen.getByTestId('tile-gps_speed')).getByText('location not allowed')).toBeTruthy();
+  });
+
   it('before any map, the table shows as placeholders', () => {
     render(<LiveScreen />);
     expect(within(screen.getByTestId('tile-iat')).getByText('not in address map')).toBeTruthy();

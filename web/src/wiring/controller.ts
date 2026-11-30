@@ -14,7 +14,8 @@
  * No timers of the core modules are touched; the status timer only reads.
  */
 import { loads, type AddressMap } from '../core/addressmap';
-import { HandheldCompanion, findHandheld, isHandheldPort, type PortSource } from '../core/cyd/companion';
+import { GPS_FRESH_S, HandheldCompanion, findHandheld, isHandheldPort, type PortSource } from '../core/cyd/companion';
+import type { DeviceFix, DeviceGps } from '../platform/nativegps';
 import * as CF from '../core/cyd/format';
 import { SILENT_S } from '../core/cyd/link';
 import type { CydEvent } from '../core/cyd/live';
@@ -68,6 +69,8 @@ export interface ControllerOptions {
   ecuPort?: () => string;
   /** Publish to the session store at most this often (Hz, default 10). */
   publishHz?: number;
+  /** This device's own GPS receiver (the Android app on the car radio); none in a browser. */
+  deviceGps?: DeviceGps | null;
   /** True when no other tab has hondalog.db open (default: a Web Lock held for the page's life). */
   soleOwner?: () => Promise<boolean>;
 }
@@ -148,6 +151,9 @@ export class AppController {
   private autoRun: Promise<void> | null = null;
   /** The CYD was the ECU source when Setup's CYD tab took the port: give it back as that. */
   private pausedCyd: PortInfo | null = null;
+  private deviceGpsStop: (() => void) | null = null;
+  /** Monotonic time of the last GPS fix shown (any source), for going stale. */
+  private gpsShownAt = -Infinity;
 
   constructor(readonly opts: ControllerOptions) {
     this.maps = new MapStore(opts.files);
@@ -171,6 +177,7 @@ export class AppController {
     setDriveSource(this.store);
     await this.useMap(await this.maps.load());
     this.subscribe();
+    this.startDeviceGps();
     this.timer = setInterval(() => this.statusTick(), 500);
   }
 
@@ -344,7 +351,7 @@ export class AppController {
       onTick: (t) => this.onCydTick(t),
       onLink: (up, state) => this.onCydLink(up, state),
       onIso: (t, mode, pid, data) => { if (mode === 0x41) this.onPid(t, pid, data); },
-      onFix: (t, fix) => this.live?.feedGps(t, gpsValues(fix)),       // the source's own GPS: stream source "gps", as the desktop
+      onFix: (t, fix) => this.gpsFix(t, gpsValues(fix), 'cyd'),       // the source's own GPS: stream source "gps", as the desktop
       onEvent: (ev) => this.live?.onCydEvent(cydEvent(ev)),
     });
     this.cydLink = link;
@@ -391,6 +398,8 @@ export class AppController {
     this.timer = null;
     for (const u of this.unsub) u();
     this.unsub = [];
+    this.deviceGpsStop?.();
+    this.deviceGpsStop = null;
     await this.disconnect();
     await this.store?.close().catch(() => undefined);
   }
@@ -668,6 +677,7 @@ export class AppController {
     }
     const shown = this.cydLink ?? this.companion;
     if (shown) s.setCyd(this.cydStatus(shown));
+    this.gpsStaleCheck();
     s.setLinkInfo(this.linkInfo());
     this.watchdog();
   }
@@ -775,6 +785,62 @@ export class AppController {
     await this.disconnect();
   }
 
+  // ------------------------------------------------------------ GPS
+
+  /** This device's own receiver (the car radio's, in the Android app): asked for once, at start-up. */
+  private startDeviceGps(): void {
+    const gps = this.opts.deviceGps;
+    if (!gps || this.deviceGpsStop) return;
+    try {
+      this.deviceGpsStop = gps.start((fix) => this.onDeviceFix(fix), (state) => useSession.getState().setGps({ device: state }));
+    } catch (e) {
+      this.lastError = `device gps: ${String(e)}`;
+    }
+  }
+
+  /** A fix from this device's receiver. The CYD's GPS wins while it has a fix (as the desktop:
+   *  the handheld's fixes win over the laptop's own location); with no ECU source there is no
+   *  drive time to put it on, so it is shown but not recorded. */
+  private onDeviceFix(fix: DeviceFix): void {
+    if (this.companion?.gpsOk || this.cydLink?.gpsOk) return;
+    const t0 = this.t0;
+    const t = t0 === null ? 0 : Math.max(0, this.clock.now() - t0 - fix.ageS);
+    this.gpsFix(t, {
+      gps_lat: fix.lat, gps_lon: fix.lon, gps_speed: fix.speedKmh, gps_heading: fix.heading,
+      gps_sats: fix.sats === null ? 0 : Math.min(255, Math.max(0, Math.round(fix.sats))), gps_fix: 1, gps_hdop: null, gps_utc: fix.utc,
+    }, 'device', t0 !== null);
+  }
+
+  /** One fix, from any source: into the drive's "gps" stream and onto the screens (GPS speed, satellites). */
+  private gpsFix(t: number, values: Record<string, number | null>, source: 'device' | 'handheld' | 'cyd', record = true): void {
+    if (record) {
+      if (source === 'cyd') this.live?.feedGps(t, values);          // the stream's default source "gps", as the desktop's CydPoller
+      else this.live?.feedGps(t, values, source);
+    }
+    this.gpsShownAt = this.clock.now();
+    const s = useSession.getState();
+    s.setGps({ source, sats: source === 'device' && !values.gps_sats ? null : values.gps_sats ?? null });
+    this.showGpsSpeed(t, values.gps_speed ?? null, true);
+  }
+
+  private showGpsSpeed(t: number, value: number | null, fresh: boolean): void {
+    const b = this.bounds[GPS_SPEED.name];
+    if (fresh && value !== null) this.bounds[GPS_SPEED.name] = b ? { min: Math.min(b.min, value), max: Math.max(b.max, value) } : { min: value, max: value };
+    const nb = this.bounds[GPS_SPEED.name];
+    useSession.getState().updateChannels([{ spec: GPS_SPEED, value: fresh ? value : null, t, min: nb?.min ?? null, max: nb?.max ?? null, fresh: fresh && value !== null, alarm: 0 }]);
+  }
+
+  /** No fix for GPS_FRESH_S: the GPS speed tile goes stale and no source is named. */
+  private gpsStaleCheck(): void {
+    const s = useSession.getState();
+    // a receiver here but no tile yet (start-up, or a connect cleared the channels): the tile says why there is no fix
+    if (s.gps.device !== '' && !s.channels[GPS_SPEED.name] && Object.keys(s.channels).length > 0) this.showGpsSpeed(0, null, false);
+    if (s.gps.source === '' || this.clock.now() - this.gpsShownAt < GPS_FRESH_S) return;
+    s.setGps({ source: '', sats: null });
+    const st = s.channels[GPS_SPEED.name];
+    if (st) this.showGpsSpeed(st.t, null, false);
+  }
+
   // ------------------------------------------------------------ the CYD as companion
 
   private portSource(): PortSource | null {
@@ -802,7 +868,7 @@ export class AppController {
     const companion = new HandheldCompanion(ports.open(found, null), {
       mapHash: this.map.versionHash,
       t0: this.poller?.t0 ?? this.clock.now(),
-      onFix: (t, fix) => this.live?.feedGps(t, gpsValues(fix), 'handheld'),
+      onFix: (t, fix) => this.gpsFix(t, gpsValues(fix), 'handheld'),
       onEvent: (ev) => this.live?.onCydEvent(cydEvent(ev)),
     });
     this.companion = companion;
@@ -935,6 +1001,12 @@ export class AppController {
     };
   }
 }
+
+/** The GPS speed tile's channel: not from the address map, fed by whichever GPS has a fix. */
+const GPS_SPEED: ChannelSpec = {
+  name: 'gps_speed', label: 'GPS speed', addr: 0, length: 1, formula: '', units: 'km/h', min: 0, max: 200, decimals: 0,
+  kind: 'value', status: 'verified', rate: 'medium', endian: 'big', source: 'gps', group: 'cyd',
+};
 
 function gpsValues(fix: CP.GpsRecord): Record<string, number | null> {
   return {

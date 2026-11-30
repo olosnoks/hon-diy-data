@@ -17,11 +17,13 @@ final class Bridge {
 
     private final FileBridge files;
     private final UsbBridge usb;
+    private final GpsBridge gps;
     private final Host host;
 
-    Bridge(FileBridge files, UsbBridge usb, Host host) {
+    Bridge(FileBridge files, UsbBridge usb, GpsBridge gps, Host host) {
         this.files = files;
         this.usb = usb;
+        this.gps = gps;
         this.host = host;
     }
 
@@ -81,6 +83,14 @@ final class Bridge {
             return err(e);
         }
     }
+
+    // ---- the radio's GPS (fixes and states come back through window.__hondalogGps) ----
+
+    @JavascriptInterface public void gpsStart() { gps.start(); }
+
+    @JavascriptInterface public void gpsStop() { gps.stop(); }
+
+    @JavascriptInterface public String gpsState() { return gps.state(); }
 
     // ---- navigator.usb ----
 

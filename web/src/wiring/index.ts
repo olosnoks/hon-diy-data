@@ -9,6 +9,7 @@ import { TransportPort } from '../core/cyd/port';
 import { compileExpr } from '../core/expr';
 import type { DriveStore, PortInfo, Transport } from '../core/types';
 import { capabilities, getFileStore, getTransportPicker } from '../platform';
+import { getDeviceGps } from '../platform/nativegps';
 import { WebSerialTransport } from '../platform/webserial';
 import { registerBytesDeps } from '../ui/bytes/deps';
 import type { MemLink } from '../ui/bytes/model/scanner';
@@ -175,6 +176,7 @@ export async function startApp(): Promise<AppController> {
   const app = new AppController({
     files: getFileStore(),
     picker: getTransportPicker(),
+    deviceGps: getDeviceGps(),
     protocol: () => cableSettings().protocol,
     baud: () => cableSettings().baud,
     ecuPort: () => cableSettings().ecuPort,

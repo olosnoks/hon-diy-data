@@ -40,16 +40,17 @@ function Group({ group }: { group: GroupDef }) {
   const compact = useCompact();
   const [boxRef, box] = useBox();
   const sub = useSession((s) => group.sub(s));
-  const tiles = useSession(useShallow((s) => tilesFor(group, s.channels).map((d) => d.name)));
+  const title = useSession((s) => group.titleFor?.(s) ?? group.title);
+  const tiles = useSession(useShallow((s) => tilesFor(group, s.channels, s.cyd.state !== 'off').map((d) => d.name)));
   const defs = tiles.map((n) => group.tiles.find((d) => d.name === n) ?? { name: n });
   const gap = compact ? 4 : 6;
   const padX = compact ? 6 : 10, padY = compact ? 4 : 8;
   const fit = fitTiles(defs.length, box.w - 2 * padX, box.h - 2 * padY, gap, compact);
   return (
-    <section aria-label={group.title} style={{ border: `2px solid ${t.rule}`, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden',
+    <section aria-label={title} style={{ border: `2px solid ${t.rule}`, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden',
       flexGrow: groupWeight(group, defs.length), flexShrink: 1, flexBasis: 0 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: compact ? '3px 8px' : '6px 10px', borderBottom: `1px solid ${t.rule}`, flexShrink: 0 }}>
-        <h2 style={{ margin: 0, fontSize: 13, fontWeight: 800, letterSpacing: '0.06em' }}>{group.title}</h2>
+        <h2 style={{ margin: 0, fontSize: 13, fontWeight: 800, letterSpacing: '0.06em' }}>{title}</h2>
         <span style={{ fontSize: 12, color: t.fg2, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub}</span>
       </div>
       {group.idleBar && <IdleBar compact={compact} />}

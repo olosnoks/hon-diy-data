@@ -48,6 +48,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
     private AppWebView web;
     private final Js js = new Js();
     private UsbBridge usb;
+    private GpsBridge gps;
     private FileBridge files;
     private ValueCallback<Uri[]> fileCallback;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -63,6 +64,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
         files = new FileBridge(this);
         usb = new UsbBridge(this, js);
         usb.setDialogContext(this);
+        gps = new GpsBridge(this, js);
 
         WebView.setWebContentsDebuggingEnabled(true);   // chrome://inspect over adb, for the owner
         web = new AppWebView(this);
@@ -84,7 +86,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         Compat.keepRendererImportant(web);
-        web.addJavascriptInterface(new Bridge(files, usb, this), "HondalogAndroid");
+        web.addJavascriptInterface(new Bridge(files, usb, gps, this), "HondalogAndroid");
 
         final AssetServer server = new AssetServer(getAssets());
         web.setWebViewClient(new WebViewClient() {
@@ -181,6 +183,19 @@ public final class MainActivity extends Activity implements Bridge.Host {
         js.eval("try{var h=window.hondalog;h&&h.store&&h.store.persist().catch(function(){})}catch(e){}");
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (gps != null) gps.resumed();
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] permissions, int[] results) {
+        if (req == GpsBridge.REQ_PERMISSION) {
+            if (gps != null) gps.permissionResult();
+            return;
+        }
+        super.onRequestPermissionsResult(req, permissions, results);
+    }
+
     @Override protected void onStop() {
         flush();
         super.onStop();
@@ -198,6 +213,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
             web.destroy();
         }
         if (usb != null) usb.shutdown();
+        if (gps != null) gps.shutdown();
         if (isFinishing()) DashService.stop(this);
         super.onDestroy();
     }
@@ -288,6 +304,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
         boolean overlayOk = Settings.canDrawOverlays(this);
         String info = "Version " + versionName() + ", WebView " + webViewMajor(this) + ", Android " + Build.VERSION.RELEASE
                 + "\nBattery optimisation: " + (batteryOk ? "off (good)" : "ON - logging can be stopped in the background")
+                + "\nLocation (the radio's GPS in the drives): " + (GpsBridge.granted(this) ? "allowed" : "not allowed - no GPS track")
                 + "\nDisplay over other apps: " + (overlayOk ? "allowed" : "not allowed - needed to open at boot on Android 10+")
                 + "\nDrives: " + new java.io.File(files.root(), "hondalog.db").length() / 1024 + " kB in app storage."
                 + " Export with Setup > Export hondalog.db (goes to Download/hondalog).";

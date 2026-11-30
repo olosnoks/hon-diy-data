@@ -37,7 +37,9 @@ public final class DashService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        startForeground(1, notification());
+        // With the location permission the service is of the "location" type (Android 10+),
+        // so the radio's GPS keeps reporting while another app is on screen.
+        Compat.startForeground(this, 1, notification(), GpsBridge.granted(this));
         return START_STICKY;
     }
 

@@ -66,6 +66,17 @@ export interface CydStatus {
   detail?: string;
 }
 
+/** Where the live GPS fixes come from. */
+export interface GpsStatus {
+  /** '' = no fix in the last few seconds; device = this device's own receiver (the car radio's);
+   *  handheld = the CYD next to the cable; cyd = the CYD as the ECU source. */
+  source: '' | 'device' | 'handheld' | 'cyd';
+  /** Satellites in the last fix (null: the receiver does not say). */
+  sats: number | null;
+  /** This device's receiver: '' = none here (a browser), else what it is doing (ok, asking, denied, off, none, stopped). */
+  device: '' | 'ok' | 'asking' | 'denied' | 'off' | 'none' | 'stopped';
+}
+
 /** The stall catcher (triggers module). */
 export interface StallStatus {
   state: 'off' | 'standby' | 'armed' | 'saving' | 'triggered';
@@ -143,6 +154,7 @@ export interface SessionData {
   panel: string | null;
   ecu: EcuStatus;
   cyd: CydStatus;
+  gps: GpsStatus;
   stall: StallStatus;
   /** Newest value of every channel by name (ECU, math, CYD). */
   channels: Record<string, ChannelState>;
@@ -183,6 +195,7 @@ export interface SessionActions {
   closePanel(): void;
   setEcu(patch: Partial<EcuStatus>): void;
   setCyd(patch: Partial<CydStatus>): void;
+  setGps(patch: Partial<GpsStatus>): void;
   setStall(patch: Partial<StallStatus>): void;
   /** Merge new channel states (by spec.name); feeds the 2 Hz history too. */
   updateChannels(states: ChannelState[]): void;
@@ -245,6 +258,7 @@ export function initialSession(): SessionData {
     panel: null,
     ecu: { state: 'stopped', rateHz: 0, errors: 0, simulated: false, obd2: false },
     cyd: { state: 'off', mode: 'off', sdLogging: false, mapMatch: null },
+    gps: { source: '', sats: null, device: '' },
     stall: { state: 'off', bufferS: 0, preS: 20, postS: 5, postLeftS: 0, count: 0, lastFile: null },
     channels: {},
     history: {},
@@ -276,6 +290,10 @@ export const useSession = create<Session>()((set, get) => ({
   closePanel: () => set({ panel: null }),
   setEcu: (patch) => set({ ecu: { ...get().ecu, ...patch } }),
   setCyd: (patch) => set({ cyd: { ...get().cyd, ...patch } }),
+  setGps: (patch) => {
+    const cur = get().gps;
+    if ((Object.keys(patch) as (keyof GpsStatus)[]).some((k) => patch[k] !== cur[k])) set({ gps: { ...cur, ...patch } });
+  },
   setStall: (patch) => set({ stall: { ...get().stall, ...patch } }),
 
   updateChannels: (states) => {

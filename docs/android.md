@@ -9,6 +9,9 @@ of the radio's USB ports.
   polling, the recording and the stall catcher keep running. A notification
   shows while it runs.
 - **It opens by itself when you plug in the cable**, and connects with no taps.
+- **It uses the radio's own GPS.** Position, speed and heading go into every
+  drive, so the GPS screen, Replay's map and the GPX/KML exports work with no
+  CYD connected. Nothing is sent anywhere.
 - **Drives stay on the radio** until you export them for the laptop.
 
 Made for a 1280×720 touch head unit: the app always uses the full layout on a
@@ -78,7 +81,9 @@ keeps the drives.
 
 ## First start (2 minutes, once)
 
-1. **Open hondalog** from the app list, before plugging in the cable.
+1. **Open hondalog** from the app list, before plugging in the cable. Android
+   asks *"Allow hondalog to access this device's location?"*. Tap **While
+   using the app** (or **Allow**): that is the radio's GPS for the drives.
 2. **Plug in the KKL cable.** Android asks *"Open hondalog when FT232R USB UART
    is connected?"*. Tick **Use by default** and tap **OK**. From now on,
    plugging in the cable opens the app and connects with no questions.
@@ -100,6 +105,11 @@ keeps the drives.
 
 - Top bar: **ECU** shows the poll rate once the cable answers, **REC** the
   recording time, **Stall armed** the stall catcher.
+- **GPS:** F1 Live has a **GPS** box with the GPS speed, the satellite count
+  and "this device" once the radio has a fix (a minute or so after a cold
+  start, with the antenna seeing the sky). The fixes are recorded while a drive
+  is recording. With a CYD connected that has a fix of its own, the CYD's GPS
+  is used instead.
 - **Back** sends the app to the background and it keeps running. To stop it,
   use **Quit** in the notification.
 - Plugging in the CYD (CH340) works the same way as the cable.
@@ -125,6 +135,10 @@ keeps the drives.
 | Blank screen and "hondalog did not start" | Same as above. If the WebView is new enough, connect adb and open `chrome://inspect` on the PC to see the error. |
 | ECU stays off with the cable in | Unplug and replug the cable, and tap OK on the prompt. Setup → Cable shows the port. The app has drivers for FTDI FT232R and CH340 cables only. |
 | Logging stops when the screen shows maps | App settings → Battery: allow background, and add hondalog to the radio's keep-alive list (step 4 above). |
+| GPS speed says "location not allowed" | Notification → App settings shows *Location: not allowed*. Open the radio's Settings → Apps → hondalog → Permissions → Location → Allow, then reopen hondalog. |
+| GPS speed says "location is switched off" | Turn on Location in the radio's settings (the same switch its maps app needs). |
+| GPS speed stays on "waiting for a fix" | The radio's GPS antenna isn't plugged in or can't see the sky. Check that the radio's own maps app finds your position. |
+| No GPS box at all | The app is older than 0.2.2 (Setup → Downloads), or the radio has no GPS receiver. |
 | Only one USB port and it's taken | Use a powered USB hub. Radios supply little current. |
 
 Developers: [android/README.md](../android/README.md).

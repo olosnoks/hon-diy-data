@@ -57,6 +57,19 @@ final class Compat {
         ctx.startService(i);
     }
 
+    /** startForeground, as a "location" service where asked and the system knows the type (API 29+). */
+    static void startForeground(android.app.Service s, int id, Notification n, boolean location) {
+        if (location && Build.VERSION.SDK_INT >= 29) {
+            try {
+                android.app.Service.class.getMethod("startForeground", int.class, Notification.class, int.class)
+                        .invoke(s, id, n, 8 /* ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION */);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        s.startForeground(id, n);
+    }
+
     /** Keep the page's renderer at foreground priority while the radio shows another app (API 26+). */
     static void keepRendererImportant(WebView v) {
         if (Build.VERSION.SDK_INT < 26) return;

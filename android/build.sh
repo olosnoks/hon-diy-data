@@ -41,6 +41,14 @@ cp "$here/assets/hondalog-android.js" "$out/assets/"
 
 echo "== resources"
 sed -e "s/@VERSION_CODE@/$code/" -e "s/@VERSION_NAME@/$version/" "$here/AndroidManifest.xml" > "$out/AndroidManifest.xml"
+# android:foregroundServiceType (the radio's GPS behind other apps on Android 10+) is unknown to an
+# android.jar older than API 29, and aapt stops on it. Build without it there and say so.
+api="$(basename "$(dirname "$jar")" | sed -n 's/^android-\([0-9]*\).*/\1/p')"
+if [ -n "$api" ] && [ "$api" -lt 29 ]; then
+  sed -i '/android:foregroundServiceType=/d' "$out/AndroidManifest.xml"
+  echo "note: built against API $api: on Android 10+ the radio's GPS stops while another app is on screen."
+  echo "      For GPS in the background set ANDROID_JAR to an android-29 (or newer) android.jar."
+fi
 aapt package -f -M "$out/AndroidManifest.xml" -S "$here/res" -A "$out/assets" -I "$jar" \
   -m -J "$out/gen" -F "$out/resources.ap_" --ignore-assets '!.svn:!.git:.*:!CVS:*~' \
   -0 wasm -0 png -0 otf -0 ttf
