@@ -180,13 +180,13 @@ describe('poke test live pause / resume', () => {
 });
 
 describe('a drive interrupted by a reload', () => {
-  async function leftRecording(files: MemoryFileStore): Promise<string> {
+  async function leftRecording(files: MemoryFileStore, started = Date.now() / 1000 - 60): Promise<string> {
     const { HondalogDb, SESSION_PID } = await import('../core/store/db');
     const { Store } = await import('../core/store/writer');
     const { column } = await import('../core/store/model');
     const hdb = await HondalogDb.openFile(files);
     const store = new Store(hdb, { background: false, checkpointS: 0 });
-    const d = store.beginDrive({ started_unix: Date.now() / 1000 - 60 });
+    const d = store.beginDrive({ started_unix: started });
     d.addStream('s', [column('rpm')]);
     for (let i = 0; i < 10; i++) d.append('s', i, [800]);
     store.flush();
@@ -203,6 +203,19 @@ describe('a drive interrupted by a reload', () => {
     expect(app.recovered).toEqual([name]);
     const d = (await useDriveSource.getState().source.listDrives()).find((x) => x.name === name)!;
     expect(d.status).toBe('crashed');
+  });
+
+  it('with day files: an earlier day is recovered, moved out of hondalog.db and still listed', async () => {
+    const files = new MemoryFileStore();
+    const name = await leftRecording(files, Date.now() / 1000 - 2 * 86400);
+    app = new AppController({ files, picker: null, soleOwner: async () => true, archiveDays: true });
+    await app.init();
+    expect(app.recovered).toEqual([name]);
+    expect(app.store!.entries().some((e) => e.name === name)).toBe(false);
+    expect((await files.list()).some((f) => f.startsWith('days/') && f.endsWith('.db'))).toBe(true);
+    const d = (await useDriveSource.getState().source.listDrives()).find((x) => x.name === name)!;
+    expect(d.status).toBe('crashed');
+    expect(app.storageUsage().drives).toBe(1);
   });
 
   it('is left alone while another tab holds the database', async () => {

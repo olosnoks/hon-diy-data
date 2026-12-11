@@ -11,6 +11,7 @@ import { CAR_MAP_TEXT } from '../core/addressmap';
 import type { DriveStore, PortInfo, Transport } from '../core/types';
 import { capabilities, getFileStore, getTransportPicker } from '../platform';
 import { getDeviceGps } from '../platform/nativegps';
+import { isNativeApp } from '../platform/native';
 import { WebSerialTransport } from '../platform/webserial';
 import { registerBytesDeps } from '../ui/bytes/deps';
 import type { MemLink } from '../ui/bytes/model/scanner';
@@ -186,6 +187,7 @@ export async function startApp(): Promise<AppController> {
     deviceGps: getDeviceGps(),
     shippedMap: CAR_MAP_TEXT,
     retention: () => storageRetention(),
+    archiveDays: isNativeApp(),
     protocol: () => cableSettings().protocol,
     baud: () => cableSettings().baud,
     ecuPort: () => cableSettings().ecuPort,

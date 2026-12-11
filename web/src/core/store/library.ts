@@ -131,15 +131,16 @@ export function policyActive(p: RetentionPolicy): boolean {
   return [p.maxAgeDays, p.maxTotalMb, p.maxDrives].some((v) => v !== null && v !== undefined);
 }
 
-/** Drives this policy would delete, oldest first. */
-export function retentionPlan(hdb: HondalogDb, p: RetentionPolicy, now?: number): DriveRef[] {
+/**
+ * The drives (entries of kind "drive") this policy would delete, oldest
+ * first. ``usedBytes``: what the files holding them take now (for maxTotalMb);
+ * ``busy``: drives that must stay (being recorded).
+ */
+export function planEntries(all: DriveEntry[], p: RetentionPolicy, now: number, usedBytes: number, busy: (e: DriveEntry) => boolean = () => false): DriveEntry[] {
   if (!policyActive(p)) return [];
-  const t = now ?? hdb.now();
-  const conn = hdb.conn;
-  const drives = listEntries(conn).filter((e) => e.kind === 'drive');
-  const [pages, free, pageSize] = ['page_count', 'freelist_count', 'page_size'].map((n) => Number(conn.get(`PRAGMA ${n}`)![0]));
+  const drives = all.filter((e) => e.kind === 'drive');
   drives.sort((a, b) => a.startedUnix - b.startedUnix || a.driveId - b.driveId);
-  let candidates = drives.filter((e) => e.status !== 'recording' && !hdb.active.has(e.driveId));
+  let candidates = drives.filter((e) => e.status !== 'recording' && !busy(e));
   const keepNewest = p.keepNewest ?? 1;
   if (keepNewest > 0) {
     const spared = new Set(drives.slice(-keepNewest).map((e) => e.name));
@@ -149,7 +150,7 @@ export function retentionPlan(hdb: HondalogDb, p: RetentionPolicy, now?: number)
   candidates = candidates.filter((e) => !isProtected(e) && !(keepCaptures && e.captures));
   const doomed: DriveEntry[] = [];
   if (p.maxAgeDays !== null && p.maxAgeDays !== undefined) {
-    const limit = t - p.maxAgeDays * 86400;
+    const limit = now - p.maxAgeDays * 86400;
     doomed.push(...candidates.filter((e) => e.startedUnix < limit));
   }
   const remaining = candidates.filter((e) => !doomed.includes(e));
@@ -161,9 +162,8 @@ export function retentionPlan(hdb: HondalogDb, p: RetentionPolicy, now?: number)
     }
   }
   if (p.maxTotalMb !== null && p.maxTotalMb !== undefined) {
-    const used = (pages! - free!) * pageSize!;
-    const scale = used / (drives.reduce((s, e) => s + e.size, 0) || 1);
-    let total = used - scale * doomed.reduce((s, e) => s + e.size, 0);
+    const scale = usedBytes / (drives.reduce((s, e) => s + e.size, 0) || 1);
+    let total = usedBytes - scale * doomed.reduce((s, e) => s + e.size, 0);
     while (remaining.length && total > p.maxTotalMb * 1e6) {
       const victim = remaining.shift()!;
       doomed.push(victim);
@@ -171,7 +171,27 @@ export function retentionPlan(hdb: HondalogDb, p: RetentionPolicy, now?: number)
     }
   }
   doomed.sort((a, b) => a.startedUnix - b.startedUnix || a.driveId - b.driveId);
-  return doomed.map((e) => e.ref);
+  return doomed;
+}
+
+/** Bytes the database's pages take (free pages left out). */
+export function usedBytes(hdb: HondalogDb): number {
+  const [pages, free, pageSize] = ['page_count', 'freelist_count', 'page_size'].map((n) => Number(hdb.conn.get(`PRAGMA ${n}`)![0]));
+  return (pages! - free!) * pageSize!;
+}
+
+/** Drives this policy would delete, oldest first. */
+export function retentionPlan(hdb: HondalogDb, p: RetentionPolicy, now?: number): DriveRef[] {
+  if (!policyActive(p)) return [];
+  return planEntries(listEntries(hdb.conn), p, now ?? hdb.now(), usedBytes(hdb), (e) => hdb.active.has(e.driveId)).map((e) => e.ref);
+}
+
+/** Delete drives by name and give the room back. Returns the names removed. */
+export function vacuumAfter(hdb: HondalogDb, names: string[], full = false): string[] {
+  const gone = deleteDrives(hdb.conn, names);
+  vacuum(hdb.conn, full);
+  hdb.dirty = true;
+  return gone;
 }
 
 /** Delete what the plan lists. Returns the drives removed. */

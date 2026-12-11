@@ -132,8 +132,17 @@ browser's downloads.)
   and when a recording stops. **Purge old drives** deletes by hand, after
   asking. Drives marked **Keep** in Replay's drive list, drives with notes, and
   drives that caught a stall are never deleted by a limit.
+- **Day files (0.2.5 and newer):** the app keeps only today's drives in
+  `hondalog.db`, the file it holds in memory and saves every few seconds while
+  recording. When it starts, drives from earlier days move into one file per
+  day (`days/YYYY-MM-DD.db` in the app's storage) and stay in the drive list;
+  a day's file is opened only when you load, mark, note or delete one of its
+  drives. Before this, every save rewrote every drive ever recorded, so the
+  live data froze for longer and longer as drives piled up. The first start of
+  0.2.5 moves all the old drives at once and can take a little while.
 - Exporting for the laptop: **F8 Setup → Files → Export hondalog.db** saves to
-  **Download/hondalog/** on the radio. Copy it onto a USB stick with the File
+  **Download/hondalog/** on the radio. The export holds every drive, the day
+  files' too, in one `hondalog.db`. Copy it onto a USB stick with the File
   Manager, or pull it with adb:
 
   ```powershell

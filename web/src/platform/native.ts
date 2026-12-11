@@ -51,7 +51,10 @@ export function nativeAppVersion(): string | null {
   }
 }
 
-const CHUNK = 768 * 1024; // bytes per bridge call (a multiple of 3: no padding mid-stream)
+const CHUNK = 192 * 1024; // bytes per bridge call (a multiple of 3: no padding mid-stream)
+
+/** Give the page a turn between bridge calls: a save never holds up the ECU polling for long. */
+const yieldToPage = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 export function toBase64(bytes: Uint8Array): string {
   let out = '';
@@ -91,7 +94,10 @@ export class NativeFileStore implements FileStore {
   async write(name: string, bytes: Uint8Array): Promise<void> {
     const token = checked(this.b.fileWriteBegin(checkName(name)));
     try {
-      for (let i = 0; i < bytes.length; i += CHUNK) checked(this.b.fileWriteChunk(token, toBase64(bytes.subarray(i, i + CHUNK))));
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        checked(this.b.fileWriteChunk(token, toBase64(bytes.subarray(i, i + CHUNK))));
+        if (i + CHUNK < bytes.length) await yieldToPage();
+      }
       checked(this.b.fileWriteCommit(token));
     } catch (e) {
       try {

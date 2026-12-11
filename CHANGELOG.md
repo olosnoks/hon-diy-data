@@ -9,6 +9,27 @@ against the simulators and the host builds of the firmware cores.
 
 ## Unreleased
 
+### Version 0.2.5
+
+- **Android: live data no longer freezes every few seconds.** While recording, the app saved `hondalog.db` every 10 s
+  by rewriting the whole file, every drive ever recorded included, on the same thread that polls the ECU. As drives
+  piled up each save took longer, so the dash showed a few seconds of data, then froze for a few seconds. Now:
+  - **Day files.** `hondalog.db` holds only today. At start-up, finished drives from earlier days move into
+    `days/YYYY-MM-DD.db` (same format), listed by `days/index.json` so the drive list shows them without opening the
+    files. A day file is opened only to load, mark keep, note or delete one of its drives (one at a time in memory).
+    The move writes the day file before the drives leave `hondalog.db`, and copies that are already there are skipped,
+    so a power cut mid-move loses nothing and duplicates nothing. On by default in the Android app only
+    (`archiveDays`); the browser and desktop builds are unchanged.
+  - **Export hondalog.db** combines every day file and today into one file, as before, so the laptop and analysis
+    workflow do not change.
+  - **Storage limits** (age, size, number of drives) and Setup → Files → Storage count the day files too.
+  - **Saves give the page a turn between pieces:** the file goes to app storage in 192 KB pieces with a yield between
+    each, so ECU polling keeps running during a save (longest stall during a 77 MB save in the test: 5 ms, from 1.3 s).
+- Store: `copyDrives` (copy chosen drives between two open databases; `importDatabase` uses it) and `planEntries`
+  (the retention plan over any list of drives; `retentionPlan` uses it).
+- Tested: 1476 web tests, 10 of them new (day files: moving, reopening, rebuilding a lost index, a crash mid-move,
+  export, keep / notes / delete in a day file, storage limits, start-up in the controller). Not run on the radio yet.
+
 ### Version 0.2.4
 
 - **The app is called SkonData** on screen: the top bar, the page and PWA name, the Android app's label, its notification

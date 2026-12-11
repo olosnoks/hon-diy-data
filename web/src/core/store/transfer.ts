@@ -76,52 +76,62 @@ function copyRows(src: Conn, dst: Conn, table: string, where: string, args: unkn
 }
 
 /**
- * Copy every drive of another hondalog database into this one (with its
- * streams, rows, black box chunks, events, alarms, captures and map). A drive
- * that is already here (same name and start time) is skipped; a name that is
- * taken gets ``_2``. Returns the number of drives copied.
+ * Copy drives of one open hondalog database into another (with their
+ * streams, rows, black box chunks, events, alarms, captures and map): every
+ * drive, or only ``ids``. A drive that is already there (same name and start
+ * time) is skipped, so copying twice is harmless; a name that is taken gets
+ * ``_2``. Returns the number of drives copied.
  */
-export async function importDatabase(hdb: HondalogDb, bytes: Uint8Array): Promise<number> {
-  const other = await HondalogDb.open(bytes, { fileName: 'imported file' });
-  const src = other.conn;
+export function copyDrives(from: HondalogDb, hdb: HondalogDb, ids?: Iterable<number>): number {
+  const src = from.conn;
   const dst = hdb.conn;
+  const only = ids ? new Set(ids) : null;
   let copied = 0;
-  try {
-    const drives = src.objects('SELECT id, name, started_at, map_id FROM drives ORDER BY id');
-    for (const d of drives) {
-      const same = dst.get('SELECT 1 FROM drives WHERE name=? AND coalesce(started_at, 0) = coalesce(?, 0)', [d.name, d.started_at]);
-      if (same) continue;
-      dst.tx(() => {
-        let mapId: number | null = null;
-        if (d.map_id !== null) {
-          const m = src.objects('SELECT sha256, version, tag, hash, file, text FROM address_maps WHERE id=?', [d.map_id])[0];
-          if (m) {
-            dst.run('INSERT OR IGNORE INTO address_maps(sha256, version, tag, hash, file, text) VALUES(?,?,?,?,?,?)',
-              [m.sha256, m.version, m.tag, m.hash, m.file, m.text]);
-            mapId = Number(dst.get('SELECT id FROM address_maps WHERE sha256=?', [m.sha256])![0]);
-          }
+  const drives = src.objects('SELECT id, name, started_at, map_id FROM drives ORDER BY id').filter((d) => !only || only.has(Number(d.id)));
+  for (const d of drives) {
+    const same = dst.get('SELECT 1 FROM drives WHERE name=? AND coalesce(started_at, 0) = coalesce(?, 0)', [d.name, d.started_at]);
+    if (same) continue;
+    dst.tx(() => {
+      let mapId: number | null = null;
+      if (d.map_id !== null) {
+        const m = src.objects('SELECT sha256, version, tag, hash, file, text FROM address_maps WHERE id=?', [d.map_id])[0];
+        if (m) {
+          dst.run('INSERT OR IGNORE INTO address_maps(sha256, version, tag, hash, file, text) VALUES(?,?,?,?,?,?)',
+            [m.sha256, m.version, m.tag, m.hash, m.file, m.text]);
+          mapId = Number(dst.get('SELECT id FROM address_maps WHERE sha256=?', [m.sha256])![0]);
         }
-        const name = uniqueName(dst, 'drives', String(d.name));
-        copyRows(src, dst, 'drives', 'id=?', [d.id], { name, map_id: mapId }, ['id']);
-        const id = dst.lastId();
-        const oldId = Number(d.id);
-        copyRows(src, dst, 'streams', 'drive_id=?', [oldId], { drive_id: id });
-        copyRows(src, dst, 'channels', 'drive_id=?', [oldId], { drive_id: id }, ['id']);
-        copyRows(src, dst, 'samples', 'drive_id=?', [oldId], { drive_id: id });
-        copyRows(src, dst, 'chunks', 'drive_id=?', [oldId], { drive_id: id }, ['id']);
-        copyRows(src, dst, 'chunk_stats', 'drive_id=?', [oldId], { drive_id: id });
-        copyRows(src, dst, 'events', 'drive_id=?', [oldId], { drive_id: id }, ['id']);
-        copyRows(src, dst, 'alarms', 'drive_id=?', [oldId], { drive_id: id }, ['id']);
-        for (const c of src.objects('SELECT id, name FROM captures WHERE drive_id=?', [oldId])) {
-          copyRows(src, dst, 'captures', 'id=?', [c.id], { drive_id: id, name: uniqueName(dst, 'captures', String(c.name)) }, ['id']);
-        }
-        makeDriveView(dst, id);
-      });
-      copied++;
-    }
-  } finally {
-    other.close();
+      }
+      const name = uniqueName(dst, 'drives', String(d.name));
+      copyRows(src, dst, 'drives', 'id=?', [d.id], { name, map_id: mapId }, ['id']);
+      const id = dst.lastId();
+      const oldId = Number(d.id);
+      copyRows(src, dst, 'streams', 'drive_id=?', [oldId], { drive_id: id });
+      copyRows(src, dst, 'channels', 'drive_id=?', [oldId], { drive_id: id }, ['id']);
+      copyRows(src, dst, 'samples', 'drive_id=?', [oldId], { drive_id: id });
+      copyRows(src, dst, 'chunks', 'drive_id=?', [oldId], { drive_id: id }, ['id']);
+      copyRows(src, dst, 'chunk_stats', 'drive_id=?', [oldId], { drive_id: id });
+      copyRows(src, dst, 'events', 'drive_id=?', [oldId], { drive_id: id }, ['id']);
+      copyRows(src, dst, 'alarms', 'drive_id=?', [oldId], { drive_id: id }, ['id']);
+      for (const c of src.objects('SELECT id, name FROM captures WHERE drive_id=?', [oldId])) {
+        copyRows(src, dst, 'captures', 'id=?', [c.id], { drive_id: id, name: uniqueName(dst, 'captures', String(c.name)) }, ['id']);
+      }
+      makeDriveView(dst, id);
+    });
+    copied++;
   }
   if (copied) hdb.dirty = true;
   return copied;
+}
+
+/**
+ * Copy every drive of another hondalog database file into this one (see
+ * ``copyDrives``). Returns the number of drives copied.
+ */
+export async function importDatabase(hdb: HondalogDb, bytes: Uint8Array): Promise<number> {
+  const other = await HondalogDb.open(bytes, { fileName: 'imported file' });
+  try {
+    return copyDrives(other, hdb);
+  } finally {
+    other.close();
+  }
 }

@@ -31,7 +31,7 @@ import { useSession, type ActiveAlarm, type CydStatus, type EcuStatus } from '..
 import { createSimTransport } from '../core/sim/transport';
 import { SqliteDriveStore, driveInfo } from '../core/store/drivestore';
 import type { FileStore } from '../core/store/filestore';
-import { applyRetention, isProtected, retentionPlan, type RetentionPolicy } from '../core/store/library';
+import { isProtected, type RetentionPolicy } from '../core/store/library';
 import type { PurgeResult, StorageUsage } from '../ui/setup/deps';
 import { refName, type StoreOptions } from '../core/store/writer';
 import type { ChannelSpec, ChannelState, EcuRead, LinkState, LinkStats, MathSpec, PortInfo, Transport, TransportPicker } from '../core/types';
@@ -75,6 +75,8 @@ export interface ControllerOptions {
   shippedMap?: string;
   /** The storage limits (Setup > Files > Storage): applied at start-up and whenever a recording stops. null = none. */
   retention?: () => RetentionPolicy | null;
+  /** Keep earlier days in day files and only today in hondalog.db (the Android app: saves stay small). */
+  archiveDays?: boolean;
   /** This device's own GPS receiver (the Android app on the car radio); none in a browser. */
   deviceGps?: DeviceGps | null;
   /** True when no other tab has hondalog.db open (default: a Web Lock held for the page's life). */
@@ -174,12 +176,20 @@ export class AppController {
   async init(): Promise<void> {
     this.store = await SqliteDriveStore.open(this.opts.files, {
       parseMap: (text) => { try { return loads(text); } catch { return null; } },
+      archiveDays: !!this.opts.archiveDays,
     });
     // A drive a reload interrupted is "crashed" in the list at once (not after its heartbeat goes stale).
     try {
       if (await (this.opts.soleOwner ?? holdDbLock)()) this.recovered = await this.store.recoverInterrupted();
     } catch (e) {
       this.lastError = `crash recovery: ${(e as Error).message}`;
+    }
+    // Earlier days go to their day files: hondalog.db (held in memory, saved every few seconds) keeps only today.
+    try {
+      const moved = await this.store.archiveOldDrives(this.wallNow());
+      if (moved.length) useSession.getState().say(`${moved.length} older drive${moved.length === 1 ? '' : 's'} moved to day files`);
+    } catch (e) {
+      this.lastError = `day files: ${(e as Error).message}`;
     }
     // The storage limits hold even when no recording ever stops cleanly (the radio loses power with the key).
     try {
@@ -802,17 +812,15 @@ export class AppController {
 
   // ------------------------------------------------------------ storage
 
-  /** What hondalog.db holds now (Setup > Files > Storage). */
+  /** What the drives take now (Setup > Files > Storage): hondalog.db and the day files. */
   storageUsage(): StorageUsage {
     const store = this.store;
     if (!store) return { dbBytes: 0, drives: 0, captures: 0, oldestUnix: null, kept: 0 };
-    const conn = store.hdb.conn;
-    const [pages, free, pageSize] = ['page_count', 'freelist_count', 'page_size'].map((n) => Number(conn.get(`PRAGMA ${n}`)![0]));
-    const entries = store.entries();
+    const entries = store.allEntries();
     const drives = entries.filter((e) => e.kind === 'drive');
     const started = drives.map((e) => e.startedUnix).filter((t) => t > 0);
     return {
-      dbBytes: (pages! - free!) * pageSize!,
+      dbBytes: store.usedBytes(),
       drives: drives.length,
       captures: entries.length - drives.length,
       oldestUnix: started.length ? Math.min(...started) : null,
@@ -824,10 +832,10 @@ export class AppController {
   storagePlan(policy: RetentionPolicy): PurgeResult {
     const store = this.store;
     if (!store) return { names: [], bytes: 0 };
-    const names = retentionPlan(store.hdb, policy).map((r) => r.drive);
-    const drives = store.entries().filter((e) => e.kind === 'drive');
-    const scale = this.storageUsage().dbBytes / (drives.reduce((s, e) => s + e.size, 0) || 1);
-    return { names, bytes: Math.round(scale * drives.filter((e) => names.includes(e.name)).reduce((s, e) => s + e.size, 0)) };
+    const doomed = store.retentionPlan(policy);
+    const drives = store.allEntries().filter((e) => e.kind === 'drive');
+    const scale = store.usedBytes() / (drives.reduce((s, e) => s + e.size, 0) || 1);
+    return { names: doomed.map((e) => e.name), bytes: Math.round(scale * doomed.reduce((s, e) => s + e.size, 0)) };
   }
 
   /** Delete what the policy lists and give the room back. Never the drive being recorded, a drive marked
@@ -837,8 +845,7 @@ export class AppController {
     if (!store) return { names: [], bytes: 0 };
     const plan = this.storagePlan(policy);
     if (!plan.names.length) return plan;
-    const gone = applyRetention(store.hdb, { ...policy, fullVacuum: true }).map((r) => r.drive);
-    await store.persist();
+    const gone = await store.applyRetention({ ...policy, fullVacuum: true });
     drivesChanged();
     if (announce) useSession.getState().say(`${gone.length} drive${gone.length === 1 ? '' : 's'} deleted`);
     return { names: gone, bytes: plan.bytes };
