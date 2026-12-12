@@ -25,10 +25,26 @@ against the simulators and the host builds of the firmware cores.
   - **Storage limits** (age, size, number of drives) and Setup → Files → Storage count the day files too.
   - **Saves give the page a turn between pieces:** the file goes to app storage in 192 KB pieces with a yield between
     each, so ECU polling keeps running during a save (longest stall during a 77 MB save in the test: 5 ms, from 1.3 s).
+- **Trouble codes on screen (web and Android app).** F2 Drive's stall catcher card (it only ever said ARMED while
+  recording) is now **TROUBLE CODES**: MIL on/off and since when (wall time, drive and time in it), every stored and
+  pending code with its description and when it was first seen, **READ**, and **CLEAR** (Mode 04; asks for a second
+  tap; works with the engine running on the P2P, no key cycle), then a read to show what is left. Stalls caught stay
+  in its footer and a caught stall still raises the banner. F1 Live's "Stalls caught / catcher armed" tile is now
+  **Trouble codes** (first code, MIL since, stalls in the note).
+  - Codes are read once the link has been up 4 s, when the MIL bit (0x0B bit 5) turns on and stays on 2 s, and on
+    READ. The read borrows the K-line from the poller (`Poller.borrowLine`): 5-baud init, Mode 03 + 07, back to the
+    Honda baud, then Honda reads start over with the wake frame. Live data pauses about 8 s (simulator); nothing is
+    reported as a link loss, so the stall catcher does not fire.
+  - Every read, clear and MIL change is a `dtc` / `mil` event in the drive being recorded, so a code can be found in
+    Replay. First sightings are kept in `codes.json` next to hondalog.db, so a code already stored keeps its time
+    across restarts; a code that goes away is forgotten (it gets a new time if it comes back).
+- F1 Live: the coolant tile no longer says "reads ~14 °C low?" (the sensor was replaced on 2026-12-02; it reads right).
 - Store: `copyDrives` (copy chosen drives between two open databases; `importDatabase` uses it) and `planEntries`
   (the retention plan over any list of drives; `retentionPlan` uses it).
-- Tested: 1476 web tests, 10 of them new (day files: moving, reopening, rebuilding a lost index, a crash mid-move,
-  export, keep / notes / delete in a day file, storage limits, start-up in the controller). Not run on the radio yet.
+- Tested: 1482 web tests, 18 of them new (5 for trouble codes against the simulated P2P: read on connect, MIL turn-on,
+  clear, first sightings across a restart, a failed read; 2 for the card; the rest below) (day files: moving, reopening,
+  rebuilding a lost index, a crash mid-move, export, keep / notes / delete in a day file, storage limits, start-up in
+  the controller). Not run on the radio yet.
 
 ### Version 0.2.4
 

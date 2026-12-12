@@ -117,7 +117,7 @@ describe('App', () => {
     render(<App />);
     expect(screen.getByRole('region', { name: 'ENGINE' })).toBeTruthy();
     act(() => { fireEvent.keyDown(window, { key: 'F2' }); });
-    expect(screen.getByTestId('stall-card')).toBeTruthy();
+    expect(screen.getByTestId('codes-card')).toBeTruthy();
     expect(document.querySelector('[data-theme]')!.getAttribute('data-theme')).toBe('dracula');
     act(() => { fireEvent.keyDown(window, { key: 'F9' }); });
     expect(document.querySelector('[data-theme]')!.getAttribute('data-theme')).toBe('darker');

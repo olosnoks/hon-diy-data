@@ -85,6 +85,37 @@ export interface GpsStatus {
   device: '' | 'ok' | 'asking' | 'denied' | 'off' | 'none' | 'stopped';
 }
 
+/** One trouble code as the TROUBLE CODES card shows it (wiring/codes.ts fills these). */
+export interface TroubleCodeView {
+  code: string;
+  description: string;
+  status: 'stored' | 'pending';
+  stallRelated: boolean;
+  firstSeenUnixMs: number;
+  drive: string | null;
+  driveT: number | null;
+  lastSeenUnixMs: number;
+}
+
+/** Trouble codes and the MIL (wiring/codes.ts). */
+export interface CodesView {
+  mil: boolean | null;
+  milSinceUnixMs: number | null;
+  milDrive: string | null;
+  milDriveT: number | null;
+  busy: '' | 'reading' | 'clearing';
+  lastReadUnixMs: number | null;
+  codes: TroubleCodeView[];
+  error: string;
+  clearedUnixMs: number | null;
+}
+
+/** What the TROUBLE CODES card can ask for (null: no ECU link here). */
+export interface CodeActions {
+  read(): void;
+  clear(): void;
+}
+
 /** The stall catcher (triggers module). */
 export interface StallStatus {
   state: 'off' | 'standby' | 'armed' | 'saving' | 'triggered';
@@ -164,6 +195,8 @@ export interface SessionData {
   cyd: CydStatus;
   gps: GpsStatus;
   stall: StallStatus;
+  codes: CodesView;
+  codeActions: CodeActions | null;
   /** Newest value of every channel by name (ECU, math, CYD). */
   channels: Record<string, ChannelState>;
   history: Record<string, History>;
@@ -205,6 +238,8 @@ export interface SessionActions {
   setCyd(patch: Partial<CydStatus>): void;
   setGps(patch: Partial<GpsStatus>): void;
   setStall(patch: Partial<StallStatus>): void;
+  setCodes(codes: CodesView): void;
+  setCodeActions(actions: CodeActions | null): void;
   /** Merge new channel states (by spec.name); feeds the 2 Hz history too. */
   updateChannels(states: ChannelState[]): void;
   /** Forget every channel (map reloaded, disconnected). */
@@ -268,6 +303,8 @@ export function initialSession(): SessionData {
     cyd: { state: 'off', mode: 'off', sdLogging: false, mapMatch: null },
     gps: { source: '', sats: null, heading: null, lat: null, lon: null, altM: null, accuracyM: null, tripM: 0, device: '' },
     stall: { state: 'off', bufferS: 0, preS: 20, postS: 5, postLeftS: 0, count: 0, lastFile: null },
+    codes: { mil: null, milSinceUnixMs: null, milDrive: null, milDriveT: null, busy: '', lastReadUnixMs: null, codes: [], error: '', clearedUnixMs: null },
+    codeActions: null,
     channels: {},
     history: {},
     raw: {},
@@ -303,6 +340,8 @@ export const useSession = create<Session>()((set, get) => ({
     if ((Object.keys(patch) as (keyof GpsStatus)[]).some((k) => patch[k] !== cur[k])) set({ gps: { ...cur, ...patch } });
   },
   setStall: (patch) => set({ stall: { ...get().stall, ...patch } }),
+  setCodes: (codes) => set({ codes }),
+  setCodeActions: (codeActions) => set({ codeActions }),
 
   updateChannels: (states) => {
     if (!states.length) return;

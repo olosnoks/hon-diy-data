@@ -132,6 +132,14 @@ browser's downloads.)
   and when a recording stops. **Purge old drives** deletes by hand, after
   asking. Drives marked **Keep** in Replay's drive list, drives with notes, and
   drives that caught a stall are never deleted by a limit.
+- **Trouble codes (0.2.5 and newer):** F2 Drive shows **TROUBLE CODES** where
+  the stall catcher card was: the MIL, since when, and each stored or pending
+  code with when it was first seen (the drive and the second in it, to find it
+  in Replay). The app reads the codes a few seconds after it connects, again
+  when the check engine light comes on, and when you tap **READ**. Each read
+  pauses the live data for about 8 seconds while the app talks standard OBD2 on
+  the same wire. **CLEAR** (tap twice) erases the codes and the readiness
+  monitors, then reads again.
 - **Day files (0.2.5 and newer):** the app keeps only today's drives in
   `hondalog.db`, the file it holds in memory and saves every few seconds while
   recording. When it starts, drives from earlier days move into one file per

@@ -38,6 +38,7 @@ import type { ChannelSpec, ChannelState, EcuRead, LinkState, LinkStats, MathSpec
 import { drivesChanged, setDriveSource } from '../ui/replay/source';
 import { DEMO_DRIVE, withDemoDrive } from '../ui/replay/demodrive';
 import { MapStore, type LoadedMap } from './maps';
+import { CodeTracker } from './codes';
 import { obd2Fallback, type Obd2FallbackHooks } from './obd2fallback';
 import { LivePipeline } from './pipeline';
 import { recorderMapOf } from './recordermap';
@@ -163,11 +164,20 @@ export class AppController {
   /** Monotonic time of the last GPS fix shown (any source), for going stale. */
   private gpsShownAt = -Infinity;
   private lastFixPos: { lat: number; lon: number } | null = null;
+  /** Trouble codes and the MIL (F2 Drive's TROUBLE CODES card). */
+  readonly codes: CodeTracker;
 
   constructor(readonly opts: ControllerOptions) {
     this.maps = new MapStore(opts.files, undefined, opts.shippedMap);
     this.clock = opts.clock ?? REAL;
     this.wallNow = opts.wallNow ?? (() => Date.now() / 1000);
+    this.codes = new CodeTracker({
+      files: opts.files,
+      publish: (c) => useSession.getState().setCodes(c),
+      event: (kind, text, data, t) => this.live?.event(kind, text, data, t),
+      driveName: () => useSession.getState().recording.drive?.name ?? null,
+      now: () => this.wallNow() * 1000,
+    });
   }
 
   // ------------------------------------------------------------ start-up
@@ -306,6 +316,8 @@ export class AppController {
       onPid: (t, pid, raw) => this.onPid(t, pid, raw),
     });
     this.poller = poller;
+    this.codes.attach(poller);
+    useSession.getState().setCodeActions({ read: () => void this.codes.read('button'), clear: () => void this.codes.clear() });
     this.useDemoDrive(sim);
     if (this.livePauses > 0) poller.pause();      // reconnected during a poke test
     void poller.start().catch((e: unknown) => { this.lastError = `poller: ${String(e)}`; });
@@ -327,6 +339,8 @@ export class AppController {
     if (useSession.getState().recording.active) useSession.getState().stopRecording();
     await this.stopRecorder();
     this.poller = null;
+    this.codes.attach(null);
+    useSession.getState().setCodeActions(null);
     this.cydLink = null;
     await this.stopCompanion();
     await poller?.stop().catch(() => undefined);
@@ -450,6 +464,10 @@ export class AppController {
     const frame = this.live.onSample({ t, link: true, values, fresh });
     if (this.poller) this.relay?.onSample({ link: true, t, mono: this.poller.t0 + t, latency });
     this.publish(frame);
+    if (!obd2) {
+      const mil = values.mil;
+      this.codes.onCycle(t, typeof mil === 'number' ? mil : null, true);
+    }
   }
 
   private onPid(t: number, pid: number, raw: Uint8Array): void {
@@ -474,6 +492,7 @@ export class AppController {
         if (this.opts.autoRecord !== false && !s.recording.active) s.startRecording();
       }
     } else if (state === 'error' && this.live && this.poller) {
+      this.codes.onCycle(this.clock.now() - this.poller.t0, null, false);
       const frame = this.live.onSample({ t: this.clock.now() - this.poller.t0, link: false, values: {} });
       this.publish(frame, true);
     }

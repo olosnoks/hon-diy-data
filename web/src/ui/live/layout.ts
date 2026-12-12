@@ -21,6 +21,13 @@ import { formatBound } from '../shell/format';
 
 export type Ctx = SessionData;
 
+/** "12-05 14:58" (local) for the codes tile's note. */
+function milSinceText(unixMs: number): string {
+  const d = new Date(unixMs);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 export interface TileDef {
   /** Channel name; for a derived tile (no channel) a unique key. */
   name: string;
@@ -105,7 +112,7 @@ export const GROUPS: GroupDef[] = [
       { name: 'tps', label: 'Throttle', note: 'opening, closed = 0' },
       { name: 'load_ecu', label: 'Load', note: 'ECU calc' },
       { name: 'load', label: 'Load', note: 'ECU calc' },
-      { name: 'ect', label: 'Coolant', note: (s) => (s.units === 'imperial' ? 'reads ~25 °F low?' : 'reads ~14 °C low?'), noteWarn: true },
+      { name: 'ect', label: 'Coolant' },
       { name: 'iat', label: 'Intake air' },
       { name: 'baro', label: 'Baro' },
       { name: 'rpm_rate', label: 'RPM rate', note: 'over 0.5 s' },
@@ -211,9 +218,24 @@ export const GROUPS: GroupDef[] = [
         note: 'by GPS since the app started',
       },
       {
-        name: 'stalls', label: 'Stalls caught',
-        display: (s) => ({ text: String(s.stall.count), verified: true }),
-        note: (s) => `catcher ${s.stall.state}`,
+        // The trouble codes (was "Stalls caught / catcher armed": always armed while recording).
+        name: 'codes', label: 'Trouble codes',
+        display: (s) => {
+          const stored = s.codes.codes.filter((c) => c.status === 'stored');
+          if (s.codes.lastReadUnixMs === null && !stored.length) return { text: s.codes.mil ? 'MIL' : '---' };
+          if (!s.codes.codes.length) return { text: 'none', verified: true };
+          const first = (stored[0] ?? s.codes.codes[0])!;
+          const more = s.codes.codes.length - 1;
+          return { text: first.code, unit: more > 0 ? `+${more}` : undefined, verified: true };
+        },
+        note: (s) => {
+          const c = s.codes;
+          const stalls = `${s.stall.count} stall${s.stall.count === 1 ? '' : 's'}`;
+          if (c.busy) return c.busy === 'reading' ? 'reading codes…' : 'clearing codes…';
+          if (c.mil && c.milSinceUnixMs !== null) return `MIL since ${milSinceText(c.milSinceUnixMs)} · ${stalls}`;
+          return c.mil === false ? `MIL off · ${stalls}` : stalls;
+        },
+        noteWarn: (s) => s.codes.mil === true,
       },
     ],
   },

@@ -167,6 +167,11 @@ export class LiveSession {
     return n;
   }
 
+  /** An event in the drive being recorded (no-op when not recording): trouble codes, the MIL. */
+  event(kind: string, text: string, data: Record<string, unknown> | null = null, t: number | null = null): void {
+    this.recorder?.event(kind, text, data, t);
+  }
+
   /** Save a capture now (a button). */
   trigger(): void {
     this.recorder?.trigger(MANUAL);

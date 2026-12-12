@@ -84,7 +84,7 @@ describe('drive helpers', () => {
 });
 
 describe('DriveScreen', () => {
-  it('shows six big readouts, both bars, the stall card and MARK', () => {
+  it('shows six big readouts, both bars, the trouble codes card and MARK', () => {
     useSession.getState().startRecording();
     useSession.getState().setStall({ state: 'armed', bufferS: 12.5, count: 1 });
     feed(5);
@@ -97,8 +97,8 @@ describe('DriveScreen', () => {
     // rpm − idle target, signed
     expect(screen.getByTestId('launch-margin-readout').textContent).toMatch(/^[+−±]\d+ rpm$/);
     expect(screen.getByTestId('launch-low').textContent).toBe('no launch yet');
-    expect(screen.getByText('ARMED')).toBeTruthy();
-    expect(screen.getByText('12.5 / 20 s')).toBeTruthy();
+    expect(screen.queryByText('ARMED')).toBeNull();
+    expect(screen.getByTestId('mil-word').textContent).toBe('MIL ?');
     expect(screen.getByTestId('stall-count').textContent).toBe('1');
     expect(screen.getByTestId('mark-line').textContent).toBe('0 marks');
     fireEvent.click(screen.getByTestId('mark-pad'));
@@ -120,10 +120,45 @@ describe('DriveScreen', () => {
     expect(screen.getByTestId('launch-low').textContent).toMatch(/^last launch low 5/);
   });
 
-  it('a triggered stall turns the card red', () => {
-    useSession.getState().setStall({ state: 'triggered', lastFile: 'stall_x' });
+  it('trouble codes: MIL since when, each code with its first sighting, READ, CLEAR on the second tap', () => {
+    const since = new Date(2026, 11, 5, 14, 58, 44).getTime();
+    const calls: string[] = [];
+    useSession.getState().setCodeActions({ read: () => calls.push('read'), clear: () => calls.push('clear') });
+    useSession.getState().setCodes({
+      mil: true, milSinceUnixMs: since, milDrive: 'drive_2026_12_05_1447', milDriveT: 691.4, busy: '', lastReadUnixMs: since, error: '', clearedUnixMs: null,
+      codes: [
+        { code: 'P0420', description: 'Catalyst efficiency below threshold', status: 'stored', stallRelated: false, firstSeenUnixMs: since, drive: 'drive_2026_12_05_1447', driveT: 691.4, lastSeenUnixMs: since },
+        { code: 'P0171', description: 'System too lean (bank 1)', status: 'pending', stallRelated: true, firstSeenUnixMs: since + 3600e3, drive: null, driveT: null, lastSeenUnixMs: since },
+      ],
+    });
     render(<DriveScreen />);
-    expect(screen.getByText('TRIGGERED')).toBeTruthy();
-    expect(screen.getByTestId('stall-card').style.background).toBe('rgb(255, 85, 85)');
+    expect(screen.getByTestId('mil-word').textContent).toBe('MIL ON');
+    expect(screen.getByTestId('mil-line').textContent).toBe('on since 12-05 14:58:44 · drive_2026_12_05_1447 +691 s');
+    const rows = screen.getAllByTestId('code-row');
+    expect(rows.length).toBe(2);
+    expect(rows[0]!.textContent).toContain('P0420');
+    expect(rows[0]!.textContent).toContain('first seen 12-05 14:58:44 · drive_2026_12_05_1447 +691 s');
+    expect(rows[1]!.textContent).toContain('PENDING · stall-related');
+    expect(screen.getByTestId('codes-card').style.border).toContain('rgb(255, 85, 85)');
+    fireEvent.click(screen.getByTestId('codes-read'));
+    expect(calls).toEqual(['read']);
+    fireEvent.click(screen.getByTestId('codes-clear'));
+    expect(screen.getByTestId('codes-clear').textContent).toBe('TAP AGAIN');
+    expect(calls).toEqual(['read']);
+    fireEvent.click(screen.getByTestId('codes-clear'));
+    expect(calls).toEqual(['read', 'clear']);
+    expect(screen.getByTestId('codes-clear').textContent).toBe('CLEAR');
+  });
+
+  it('trouble codes: buttons off without an ECU link, reading shown while busy', () => {
+    useSession.getState().setCodeActions(null);
+    render(<DriveScreen />);
+    expect((screen.getByTestId('codes-read') as HTMLButtonElement).disabled).toBe(true);
+    act(() => {
+      useSession.getState().setCodeActions({ read: () => undefined, clear: () => undefined });
+      useSession.getState().setCodes({ ...useSession.getState().codes, busy: 'reading' });
+    });
+    expect(screen.getByTestId('codes-status').textContent).toBe('Reading codes… live data pauses a few seconds');
+    expect(screen.getByTestId('codes-read').textContent).toBe('READING…');
   });
 });

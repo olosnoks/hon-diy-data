@@ -1,6 +1,6 @@
 /**
  * F2 Drive: big numbers for the road (screens/drive.py). Six huge readouts,
- * rpm vs idle target and the launch margin under them, the stall catcher
+ * rpm vs idle target and the launch margin under them, the trouble codes
  * and the MARK pad on the right (340 px).
  */
 import { FONTS } from '../theme';
@@ -8,7 +8,7 @@ import { useTheme } from '../shell/useTheme';
 import { IdleTargetBar, LaunchMarginBar } from './Bars';
 import { BigTile } from './BigTile';
 import { MarkPad } from './MarkPad';
-import { StallCard } from './StallCard';
+import { CodesCard } from './CodesCard';
 
 /** session.py DRIVE_DEFAULT, with throttle in the slot of the unmapped "fpv". */
 export const DRIVE_SLOTS = ['rpm', 'vss', 'ect', 'batt', 'tps', 'stft'];
@@ -28,7 +28,7 @@ export default function DriveScreen() {
         </div>
       </div>
       <div style={{ width: SIDE_W, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <StallCard />
+        <CodesCard />
         <MarkPad />
       </div>
     </div>

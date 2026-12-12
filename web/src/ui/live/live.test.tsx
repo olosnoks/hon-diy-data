@@ -37,7 +37,7 @@ describe('F1 Live layout', () => {
       ['stft', 'ltft', 'o2', 'o2_2', 'o2_post', 'inj', 'inj_duty', 'fuel_flow', 'afr_est', 'purge_duty', 'fuel_status'],
       ['ign', 'vtec', 'vtec_psw', 'knock'],
       ['batt', 'alt_fr', 'eld', 'batt_min_5s'],
-      ['gps_speed', 'gear', 'gps_heading', 'gps_sats', 'gps_alt', 'speed_diff', 'trip', 'stalls'],
+      ['gps_speed', 'gear', 'gps_heading', 'gps_sats', 'gps_alt', 'speed_diff', 'trip', 'codes'],
     ]);
     expect(tilesFor(GROUPS[3]!, ch).map((d) => d.name)).toEqual(['ign', 'knock']);
     expect(tilesFor(GROUPS[0]!, ch).map((d) => d.name)).toEqual(['load']);          // load_ecu is not in the map
@@ -120,7 +120,7 @@ describe('LiveScreen', () => {
     expect(screen.queryByTestId('tile-iat')).toBeNull();
   });
 
-  it('the GPS and trip section: gear from rpm and speed, heading, satellites, altitude, speedo error, trip, stalls', () => {
+  it('the GPS and trip section: gear from rpm and speed, heading, satellites, altitude, speedo error, trip, trouble codes', () => {
     const f = demoFrame(5);
     const states: ChannelState[] = DEMO_SPECS.map((spec) => {
       const value = spec.name === 'rpm' ? 2880 : spec.name === 'vss' ? 80 : spec.name === 'gps_speed' ? 78 : f[spec.name]!;
@@ -142,8 +142,17 @@ describe('LiveScreen', () => {
     expect(screen.getByTestId('value-gps_alt').textContent).toBe('290');
     expect(screen.getByTestId('value-speed_diff').textContent).toBe('+2.0');
     expect(screen.getByTestId('value-trip').textContent).toBe('12.3');
-    expect(screen.getByTestId('value-stalls').textContent).toBe('2');
-    expect(within(screen.getByTestId('tile-stalls')).getByText('catcher armed')).toBeTruthy();
+    expect(screen.getByTestId('value-codes').textContent).toBe('---');
+    expect(within(screen.getByTestId('tile-codes')).getByText('2 stalls')).toBeTruthy();
+    const since = new Date(2026, 11, 5, 14, 58, 44).getTime();
+    act(() => {
+      useSession.getState().setCodes({
+        mil: true, milSinceUnixMs: since, milDrive: 'drive_2026_12_05_1447', milDriveT: 691, busy: '', lastReadUnixMs: since + 60000, error: '', clearedUnixMs: null,
+        codes: [{ code: 'P0420', description: 'Catalyst efficiency below threshold', status: 'stored', stallRelated: false, firstSeenUnixMs: since, drive: null, driveT: null, lastSeenUnixMs: since }],
+      });
+    });
+    expect(screen.getByTestId('value-codes').textContent).toBe('P0420');
+    expect(within(screen.getByTestId('tile-codes')).getByText('MIL since 12-05 14:58 · 2 stalls')).toBeTruthy();
     act(() => { useSession.getState().setGps({ source: '', sats: null, device: 'denied' }); });
     expect(within(screen.getByTestId('tile-gps_speed')).getByText('location not allowed')).toBeTruthy();
     expect(screen.getByTestId('value-gps_heading').textContent).toBe('---');

@@ -54,6 +54,7 @@ const ISO_AFTER_S = 12.0;             // Honda reads unanswered this long: try O
 const ISO_RETRY_S = 5.0;              // after an ISO init nobody answered
 const ISO_REINIT_S = 1.0;             // after a live ISO session went quiet
 const ISO_FAILS = 3;                  // PID requests in a row without a reply: session lost
+export const SWITCH_BACK_S = 8.0;     // after borrowLine: grace for the ECU to drop its ISO session (no link-down meanwhile)
 
 /** One failed exchange, retries included (Python LinkError). kind: NoReply,
  *  ShortReply, BadChecksum, BadFrame; 'PortLost' for a port failure. */
@@ -99,7 +100,11 @@ export interface PollerOptions {
   onPid?: (t: number, pid: number, raw: Uint8Array) => void;
 }
 
-interface Job { fn: (link: Link) => unknown; resolve: (v: unknown) => void; reject: (e: unknown) => void }
+interface Job {
+  fn: (link: Link) => unknown;
+  /** borrowLine: the raw line instead of the Honda link */
+  line?: (transport: Transport, clock: Clock, hondaBaud: number) => Promise<unknown>;
+  resolve: (v: unknown) => void; reject: (e: unknown) => void }
 
 /** The full framing for a map: the defaults with the map's [protocol] table. */
 export function framingOf(amap: Pick<AddressMap, 'protocol'>): FullFraming {
@@ -317,6 +322,26 @@ export class Poller {
         return;
       }
       this.jobs.push({ fn, resolve: resolve as (v: unknown) => void, reject });
+      this.jobWake?.();
+    });
+  }
+
+  /**
+   * Borrow the K-line between Honda reads for a standard OBD2 exchange (the
+   * trouble codes: 5-baud init, Mode 03/07), as the handheld does. ``fn``
+   * gets the raw transport, the clock and the Honda baud rate; it must leave
+   * the port at that baud (Iso9141Link.close does). Afterwards the link
+   * starts again with the wake frame, and for SWITCH_BACK_S nothing is
+   * reported as a link loss while the ECU lets go of the ISO session. Honda
+   * mode only: rejects in OBD2 mode and while the port is lost.
+   */
+  borrowLine<T>(fn: (transport: Transport, clock: Clock, hondaBaud: number) => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      if (this.finished) {
+        reject(new TransportError('disconnected'));
+        return;
+      }
+      this.jobs.push({ fn: () => undefined, line: fn, resolve: resolve as (v: unknown) => void, reject });
       this.jobWake?.();
     });
   }
@@ -779,12 +804,38 @@ export class Poller {
         : 'Honda reads are off: this ECU answers standard OBD2 only'));
       return;
     }
+    if (job.line) {
+      await this.runLineJob(job);
+      return;
+    }
     try {
       job.resolve(await job.fn(this.link));
     } catch (exc) {
       job.reject(exc);
       if (exc instanceof TransportError) this.portLost(exc);
     }
+  }
+
+  /** A borrowLine job: the line is the job's until it returns, then the Honda link starts over quietly. */
+  private async runLineJob(job: Job): Promise<void> {
+    let lost: unknown = null;
+    try {
+      job.resolve(await job.line!(this.transport, this.clock, this.framing.baud));
+    } catch (exc) {
+      job.reject(exc);
+      if (exc instanceof TransportError) lost = exc;
+    }
+    if (lost) {
+      this.portLost(lost);
+      return;
+    }
+    const now = this.clock.now();
+    this.link.reset();
+    this.linkDown();               // state 'no reply' without telling anyone: no link-loss samples
+    this.probes = 1;               // the wake frame on the first probe
+    this.quietUntil = now + SWITCH_BACK_S;
+    this.hondaLastOk = now;        // no OBD2 fallback because of the gap
+    this.lastEmit = null;
   }
 
   private failJobs(why: string): void {
