@@ -1,0 +1,175 @@
+name: release-android
+
+# Builds the Android app (the web app inside its own WebView, for the car
+# radio) and publishes it as a GitHub release, so the radio can update itself
+# from F8 Setup > Downloads > Update now.
+#
+# Start it from the Actions tab: release-android > Run workflow (branch main).
+# The version comes from web/package.json; the tag v<version> is made here. It runs the web tests, builds the APK, signs it
+# with the release key and checks that the certificate is the same one the
+# previous release used (otherwise the radio would refuse the update), then
+# publishes hondalog-<version>-android.apk, hondalog-<version>-web.zip and
+# SHA256SUMS. The Windows / Linux desktop builds and the handheld firmware are
+# not built here (scripts/release on the Windows PC still does those).
+#
+# Repository secrets it needs (Settings > Secrets and variables > Actions):
+#   HONDALOG_KEYSTORE_B64  the release keystore, base64:
+#                          [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.hondalog-keys\hondalog-release.jks"))
+#   HONDALOG_KS_PASS       its password (store and key, alias "hondalog")
+
+on:
+  workflow_dispatch:   # manual only (a tag push from scripts/release must not start a second release)
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-android
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - name: Version and tag
+        id: v
+        run: |
+          version="$(node -p "require('./web/package.json').version")"
+          tag="v$version"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "$tag" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match web/package.json version $version"; exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::release $tag already exists: bump the version first"; exit 1
+          fi
+          prev="$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_SHA}^" 2>/dev/null || true)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+          echo "hondalog $version (tag $tag, previous ${prev:-none})"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Signing secrets present
+        run: |
+          if [ -z "${KS_B64}" ] || [ -z "${HONDALOG_KS_PASS}" ]; then
+            echo "::error::add the repository secrets HONDALOG_KEYSTORE_B64 and HONDALOG_KS_PASS (see the top of this workflow). A test-signed APK would not install over the radio's app, so nothing is published without them."
+            exit 1
+          fi
+        env:
+          KS_B64: ${{ secrets.HONDALOG_KEYSTORE_B64 }}
+          HONDALOG_KS_PASS: ${{ secrets.HONDALOG_KS_PASS }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Web dependencies
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+
+      - name: Web types and tests
+        working-directory: web
+        run: |
+          npx tsc -b
+          npx vitest run
+
+      - name: Android build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq aapt apksigner dalvik-exchange zipalign android-sdk-platform-23 zip
+          # The runner's own SDK: its newest build-tools (aapt, zipalign, apksigner) go first on PATH, and its
+          # newest android.jar keeps android:foregroundServiceType (the radio's GPS behind other apps).
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          bt="$(ls -d "$sdk"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$bt" ] && [ -x "$bt/aapt" ]; then echo "$bt" >> "$GITHUB_PATH"; echo "build-tools: $bt"; fi
+          jar="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1)"
+          [ -n "$jar" ] || jar=/usr/lib/android-sdk/platforms/android-23/android.jar
+          echo "ANDROID_JAR=$jar" >> "$GITHUB_ENV"
+          echo "android.jar: $jar"
+
+      - name: Build the APK
+        run: android/build.sh
+
+      - name: Sign with the release key
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys" release
+          printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/keys/release.jks"
+          v="${{ steps.v.outputs.version }}"
+          apksigner sign --ks "$RUNNER_TEMP/keys/release.jks" --ks-key-alias hondalog \
+            --ks-pass env:HONDALOG_KS_PASS --key-pass env:HONDALOG_KS_PASS \
+            --out "release/hondalog-$v-android.apk" "android/build/hondalog-$v-android-unsigned.apk"
+          rm -f "$RUNNER_TEMP/keys/release.jks"
+          apksigner verify --print-certs "release/hondalog-$v-android.apk" | tee "$RUNNER_TEMP/new-cert.txt"
+        env:
+          KS_B64: ${{ secrets.HONDALOG_KEYSTORE_B64 }}
+          HONDALOG_KS_PASS: ${{ secrets.HONDALOG_KS_PASS }}
+
+      - name: Same certificate as the previous release
+        if: steps.v.outputs.prev != ''
+        run: |
+          prev="${{ steps.v.outputs.prev }}"
+          mkdir -p "$RUNNER_TEMP/prev"
+          if ! gh release download "$prev" --pattern '*-android.apk' --dir "$RUNNER_TEMP/prev"; then
+            echo "::warning::no APK in $prev to compare the certificate with"; exit 0
+          fi
+          old="$(apksigner verify --print-certs "$RUNNER_TEMP"/prev/*.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
+          new="$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/new-cert.txt" | head -1)"
+          echo "previous ($prev): $old"
+          echo "this build:       $new"
+          if [ -z "$old" ] || [ "$old" != "$new" ]; then
+            echo "::error::the signing certificate differs from $prev: the radio would refuse this update. Check HONDALOG_KEYSTORE_B64."; exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Web zip
+        working-directory: web
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          HONDALOG_BASE=./ npx vite build --outDir "$RUNNER_TEMP/web" --emptyOutDir --logLevel warn
+          (cd "$RUNNER_TEMP/web" && zip -qr "$GITHUB_WORKSPACE/release/hondalog-$v-web.zip" .)
+
+      - name: Checksums and notes
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          prev="${{ steps.v.outputs.prev }}"
+          (cd release && sha256sum hondalog-* > SHA256SUMS && cat SHA256SUMS)
+          {
+            echo "hondalog $v ($(date -u +%Y-%m-%d))"
+            echo
+            echo "Built by GitHub Actions (release-android): the Android app for the car radio and the web app."
+            echo "On the radio: F8 Setup > Downloads > Update now."
+            echo
+            echo "| File | What |"
+            echo "|---|---|"
+            echo "| \`hondalog-$v-android.apk\` | Android app for the car radio (installs over the previous version) |"
+            echo "| \`hondalog-$v-web.zip\` | The web app to host yourself |"
+            echo "| \`SHA256SUMS\` | checksums: \`sha256sum -c SHA256SUMS\` |"
+            echo
+            echo "The Windows and Linux desktop builds and the handheld firmware are not part of this release; use ${prev:-the previous release} for those."
+            echo
+            echo "## Changes since ${prev:-the start}"
+            echo
+            if [ -n "$prev" ]; then git log --no-merges --format='- %s' "$prev..HEAD"; else git log --no-merges --format='- %s' -20; fi
+          } > "$RUNNER_TEMP/notes.md"
+
+      - name: Publish the release
+        run: |
+          tag="${{ steps.v.outputs.tag }}"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ] && ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898783+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$tag" -m "hondalog ${{ steps.v.outputs.version }}" "${GITHUB_SHA}"
+            git push origin "$tag"
+          fi
+          gh release create "$tag" --verify-tag --title "hondalog ${{ steps.v.outputs.version }}" \
+            --notes-file "$RUNNER_TEMP/notes.md" release/*
+        env:
+          GH_TOKEN: ${{ github.token }}
