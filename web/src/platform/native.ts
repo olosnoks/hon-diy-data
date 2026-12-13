@@ -19,7 +19,43 @@ export interface NativeFiles {
   fileWriteChunk(token: string, b64: string): string;
   fileWriteCommit(token: string): string;
   fileWriteAbort(token: string): string;
+  /** 0.2.5+: only the changed ranges of a file (crash safe through a journal). Absent in older apps. */
+  filePatchBegin?(name: string, newLength: string): string;
+  filePatchWrite?(token: string, offset: string, b64: string): string;
+  filePatchCommit?(token: string): string;
+  filePatchAbort?(token: string): string;
   appVersion(): string;
+}
+
+/** Compared in pages of this size (SQLite's default page size). */
+export const PAGE = 4096;
+/** More changed than this share of the file: write it whole. */
+const PATCH_MAX_SHARE = 0.5;
+
+/** The byte ranges [start, end) where ``next`` differs from ``prev`` (whole pages, adjacent ones merged). */
+export function changedRanges(prev: Uint8Array, next: Uint8Array, page = PAGE): [number, number][] {
+  const out: [number, number][] = [];
+  const common = Math.min(prev.length, next.length);
+  const aligned = prev.byteOffset % 4 === 0 && next.byteOffset % 4 === 0 && page % 4 === 0;
+  const p32 = aligned ? new Uint32Array(prev.buffer, prev.byteOffset, Math.floor(prev.length / 4)) : null;
+  const n32 = aligned ? new Uint32Array(next.buffer, next.byteOffset, Math.floor(next.length / 4)) : null;
+  const add = (a: number, b: number) => {
+    const last = out[out.length - 1];
+    if (last && last[1] === a) last[1] = b;
+    else out.push([a, b]);
+  };
+  for (let start = 0; start < common; start += page) {
+    const end = Math.min(start + page, common);
+    let same = true;
+    if (p32 && n32 && end - start === page) {
+      for (let i = start / 4, e = end / 4; i < e; i++) if (p32[i] !== n32[i]) { same = false; break; }
+    } else {
+      for (let i = start; i < end; i++) if (prev[i] !== next[i]) { same = false; break; }
+    }
+    if (!same) add(start, end);
+  }
+  if (next.length > common) add(common, next.length);
+  return out;
 }
 
 const ERR = '\u0001';
@@ -82,16 +118,73 @@ export class NativeFileStore implements FileStore {
   readonly description = 'App storage on this device';
   readonly persistent = true;
 
+  /** What each file holds on disk now, as far as this page knows (read or written here): the base for patches. */
+  private onDisk = new Map<string, Uint8Array>();
+  /** Bytes sent to the app by the last write (for tests and the status line). */
+  lastWriteBytes = 0;
+
   constructor(private readonly b: NativeFiles = bridge()!) {
     if (!b) throw new Error('not running inside the SkonData app');
   }
 
   async read(name: string): Promise<Uint8Array | null> {
     const s = checked(this.b.fileRead(checkName(name)));
-    return s === null || s === undefined ? null : fromBase64(s);
+    const bytes = s === null || s === undefined ? null : fromBase64(s);
+    if (bytes && this.canPatch()) this.onDisk.set(name, bytes);
+    else this.onDisk.delete(name);
+    return bytes;
+  }
+
+  private canPatch(): boolean {
+    return typeof this.b.filePatchBegin === 'function';
   }
 
   async write(name: string, bytes: Uint8Array): Promise<void> {
+    checkName(name);
+    const prev = this.onDisk.get(name);
+    this.onDisk.delete(name);           // unknown until this write completes
+    if (prev && this.canPatch()) {
+      const ranges = changedRanges(prev, bytes);
+      const sent = ranges.reduce((n, [a, e]) => n + e - a, 0);
+      if (sent <= bytes.length * PATCH_MAX_SHARE) {
+        try {
+          if (ranges.length || prev.length !== bytes.length) await this.patch(name, bytes, ranges);
+          this.lastWriteBytes = sent;
+          this.onDisk.set(name, bytes);
+          return;
+        } catch {
+          /* the whole file below */
+        }
+      }
+    }
+    await this.writeWhole(name, bytes);
+    this.lastWriteBytes = bytes.length;
+    if (this.canPatch()) this.onDisk.set(name, bytes);
+  }
+
+  /** Only the changed ranges, in pieces with a turn for the page between them; applied at commit. */
+  private async patch(name: string, bytes: Uint8Array, ranges: [number, number][]): Promise<void> {
+    const b = this.b as Required<NativeFiles>;
+    const token = checked(b.filePatchBegin(name, String(bytes.length)));
+    try {
+      for (const [start, end] of ranges) {
+        for (let i = start; i < end; i += CHUNK) {
+          checked(b.filePatchWrite(token, String(i), toBase64(bytes.subarray(i, Math.min(i + CHUNK, end)))));
+          await yieldToPage();
+        }
+      }
+      checked(b.filePatchCommit(token));
+    } catch (e) {
+      try {
+        b.filePatchAbort(token);
+      } catch {
+        /* already gone */
+      }
+      throw e;
+    }
+  }
+
+  private async writeWhole(name: string, bytes: Uint8Array): Promise<void> {
     const token = checked(this.b.fileWriteBegin(checkName(name)));
     try {
       for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -114,6 +207,7 @@ export class NativeFileStore implements FileStore {
   }
 
   async remove(name: string): Promise<void> {
+    this.onDisk.delete(name);
     checked(this.b.fileRemove(checkName(name)));
   }
 }

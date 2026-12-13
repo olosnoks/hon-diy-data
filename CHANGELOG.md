@@ -39,6 +39,12 @@ against the simulators and the host builds of the firmware cores.
     Replay. First sightings are kept in `codes.json` next to hondalog.db, so a code already stored keeps its time
     across restarts; a code that goes away is forgotten (it gets a new time if it comes back).
 - F1 Live: the coolant tile no longer says "reads ~14 °C low?" (the sensor was replaced on 2026-12-02; it reads right).
+- **Android: saves send only what changed.** Each 10 s save compares the new database with the last one written and
+  sends only the changed 4 KB pages (about 430 KB per save on a real 6 MB day file, instead of the whole file, and it
+  does not grow with the file). The app applies them with a rollback journal (`.<name>.journal`, original bytes of
+  every range and of a cut-off tail, synced before the file is touched), so a power cut mid-save rolls back to the
+  last complete save at the next start. Falls back to the whole file when more than half changed, when a patch fails,
+  or in an app older than 0.2.5. Java logic tested on a JVM: 200 rounds, half of them cut off mid-write.
 - Store: `copyDrives` (copy chosen drives between two open databases; `importDatabase` uses it) and `planEntries`
   (the retention plan over any list of drives; `retentionPlan` uses it).
 - Tested: 1482 web tests, 18 of them new (5 for trouble codes against the simulated P2P: read on connect, MIL turn-on,

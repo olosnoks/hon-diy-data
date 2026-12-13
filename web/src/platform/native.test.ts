@@ -94,3 +94,120 @@ describe('native app file store', () => {
     delete (navigator as unknown as { serial?: unknown }).serial;
   });
 });
+
+/** The 0.2.5 Java bridge: fakeBridge plus patches (applied at commit, like the journal does). */
+function patchingBridge() {
+  const b = fakeBridge();
+  const patches = new Map<string, { name: string; length: number; parts: [number, Uint8Array][] }>();
+  let next = 0;
+  const pcalls = { writes: 0, bytes: 0, commits: 0, failNext: false };
+  return {
+    ...b,
+    pcalls,
+    filePatchBegin: (n: string, len: string) => {
+      if (!b.files.has(n)) return '\u0001no file to patch';
+      const t = `p${next++}`;
+      patches.set(t, { name: n, length: Number(len), parts: [] });
+      return t;
+    },
+    filePatchWrite: (t: string, off: string, b64: string) => {
+      if (pcalls.failNext) { pcalls.failNext = false; return '\u0001disk full'; }
+      const d = fromBase64(b64);
+      pcalls.writes++;
+      pcalls.bytes += d.length;
+      patches.get(t)!.parts.push([Number(off), d]);
+      return '';
+    },
+    filePatchCommit: (t: string) => {
+      const p = patches.get(t)!;
+      patches.delete(t);
+      const old = fromBase64(b.files.get(p.name)!);
+      const out = new Uint8Array(p.length);
+      out.set(old.subarray(0, Math.min(old.length, p.length)));
+      for (const [off, d] of p.parts) out.set(d, off);
+      b.files.set(p.name, toBase64(out));
+      pcalls.commits++;
+      return '';
+    },
+    filePatchAbort: (t: string) => { patches.delete(t); return ''; },
+  };
+}
+
+describe('native app file store: patches (only the changed pages)', () => {
+  const PAGE = 4096;
+  const db = (pages: number, seed = 1) => {
+    const a = new Uint8Array(pages * PAGE);
+    let x = seed;
+    for (let i = 0; i < a.length; i++) { x = (x * 1103515245 + 12345) >>> 0; a[i] = x >>> 24; }
+    return a;
+  };
+
+  it('changedRanges: whole pages, adjacent merged, growth at the end', async () => {
+    const { changedRanges } = await import('./native');
+    const a = db(10);
+    const b = a.slice();
+    b[5]! ^= 1; b[PAGE + 7]! ^= 1; b[5 * PAGE]! ^= 1;
+    expect(changedRanges(a, b)).toEqual([[0, 2 * PAGE], [5 * PAGE, 6 * PAGE]]);
+    const grown = new Uint8Array(12 * PAGE); grown.set(a);
+    expect(changedRanges(a, grown)).toEqual([[10 * PAGE, 12 * PAGE]]);
+    expect(changedRanges(a, a.slice())).toEqual([]);
+    expect(changedRanges(a, a.slice(0, 8 * PAGE))).toEqual([]);
+  });
+
+  it('after a read, a save sends only the pages that changed and the file comes out identical', async () => {
+    const b = patchingBridge();
+    const fs = new NativeFileStore(b);
+    await fs.write('hondalog.db', db(200));        // first time: the whole file
+    expect(fs.lastWriteBytes).toBe(200 * PAGE);
+    const again = new NativeFileStore(b);           // a new page: reads, then saves
+    const cur = (await again.read('hondalog.db'))!;
+    const next = new Uint8Array(203 * PAGE); next.set(cur);
+    next[0]! ^= 0xff;                                // header page
+    next[77 * PAGE + 9]! ^= 0xff;                    // one table page
+    next.set(db(3, 9), 200 * PAGE);                 // three new pages at the end
+    await again.write('hondalog.db', next);
+    expect(again.lastWriteBytes).toBe(5 * PAGE);
+    expect(b.pcalls.commits).toBe(1);
+    expect(b.calls.chunks).toBe(5);                 // only the first whole write used chunks (800 KB / 192 KB)
+    expect(await again.read('hondalog.db')).toEqual(next);
+  });
+
+  it('shrinks too, and an unchanged save sends nothing', async () => {
+    const b = patchingBridge();
+    const fs = new NativeFileStore(b);
+    await fs.write('x.db', db(50));
+    const smaller = (await fs.read('x.db'))!.slice(0, 30 * PAGE);
+    await fs.write('x.db', smaller);
+    expect(fs.lastWriteBytes).toBe(0);
+    expect(await fs.read('x.db')).toEqual(smaller);
+    const commits = b.pcalls.commits;
+    await fs.write('x.db', smaller.slice());
+    expect(fs.lastWriteBytes).toBe(0);
+    expect(b.pcalls.commits).toBe(commits);
+  });
+
+  it('a failed patch falls back to writing the whole file', async () => {
+    const b = patchingBridge();
+    const fs = new NativeFileStore(b);
+    await fs.write('x.db', db(50));
+    const next = (await fs.read('x.db'))!.slice();
+    next[3 * PAGE]! ^= 1;
+    b.pcalls.failNext = true;
+    await fs.write('x.db', next);
+    expect(fs.lastWriteBytes).toBe(50 * PAGE);
+    expect(await fs.read('x.db')).toEqual(next);
+  });
+
+  it('mostly changed, or an older app without patches: the whole file', async () => {
+    const b = patchingBridge();
+    const fs = new NativeFileStore(b);
+    await fs.write('x.db', db(20));
+    await fs.write('x.db', db(20, 7));
+    expect(fs.lastWriteBytes).toBe(20 * PAGE);
+    const old = fakeBridge();
+    const ofs = new NativeFileStore(old);
+    await ofs.write('x.db', db(20));
+    await ofs.write('x.db', db(20));
+    expect(ofs.lastWriteBytes).toBe(20 * PAGE);
+  });
+});

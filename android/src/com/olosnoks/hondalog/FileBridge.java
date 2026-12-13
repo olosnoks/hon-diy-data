@@ -10,12 +10,20 @@ import android.util.Base64;
 
 import org.json.JSONArray;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,6 +38,29 @@ final class FileBridge {
     private final Context ctx;
     private final File root;
     private final Map<String, Pending> pending = new ConcurrentHashMap<String, Pending>();
+    private final Map<String, Patch> patches = new ConcurrentHashMap<String, Patch>();
+
+    /**
+     * A patch: only the changed byte ranges of a file are sent (hondalog.db is
+     * saved every 10 s while recording; a few pages change). Crash safe like
+     * SQLite's rollback journal: the original bytes of every range and the
+     * original length go to "." + name + ".journal" and are synced before the
+     * file itself is touched; the journal is deleted once the file is synced.
+     * A journal left behind (power cut mid-patch) is rolled back at start-up,
+     * which gives back the last complete save.
+     */
+    private static final class Patch {
+        final File target, journal;
+        final List<long[]> at = new ArrayList<long[]>();     // {offset}
+        final List<byte[]> data = new ArrayList<byte[]>();
+        final long newLength;
+
+        Patch(File target, File journal, long newLength) {
+            this.target = target;
+            this.journal = journal;
+            this.newLength = newLength;
+        }
+    }
 
     private static final class Pending {
         final File temp, target;
@@ -49,11 +80,61 @@ final class FileBridge {
         this.root = new File(this.ctx.getFilesDir(), "hondalog");
         //noinspection ResultOfMethodCallIgnored
         root.mkdirs();
-        // Leftovers of writes cut short.
+        // Patches cut short: back to the last complete save. Then leftovers of writes cut short.
+        rollBackJournals(root);
         cleanTemps(root);
     }
 
     File root() { return root; }
+
+    static File journalOf(File target) {
+        return new File(target.getParentFile(), "." + target.getName() + ".journal");
+    }
+
+    private static void rollBackJournals(File dir) {
+        File[] fs = dir.listFiles();
+        if (fs == null) return;
+        for (File f : fs) {
+            if (f.isDirectory()) { rollBackJournals(f); continue; }
+            String n = f.getName();
+            if (!n.startsWith(".") || !n.endsWith(".journal")) continue;
+            File target = new File(dir, n.substring(1, n.length() - ".journal".length()));
+            try { rollBack(f, target); } catch (IOException ignored) { /* keep the journal for the next start */ }
+        }
+    }
+
+    /** Put back the original bytes a journal holds (complete records only), then drop it. */
+    static void rollBack(File journal, File target) throws IOException {
+        if (target.exists()) {
+            DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(journal)));
+            RandomAccessFile raf = new RandomAccessFile(target, "rw");
+            try {
+                long origLength = in.readLong();
+                while (true) {
+                    long off;
+                    byte[] b;
+                    try {
+                        off = in.readLong();
+                        b = new byte[in.readInt()];
+                        in.readFully(b);
+                    } catch (EOFException e) {
+                        break;
+                    }
+                    raf.seek(off);
+                    raf.write(b);
+                }
+                raf.setLength(origLength);
+                raf.getFD().sync();
+            } catch (EOFException e) {
+                // not even the header: the file was never touched
+            } finally {
+                raf.close();
+                in.close();
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        journal.delete();
+    }
 
     private static void cleanTemps(File dir) {
         File[] fs = dir.listFiles();
@@ -108,7 +189,7 @@ final class FileBridge {
         if (fs == null) return;
         for (File f : fs) {
             if (f.isDirectory()) walk(f, prefix + f.getName() + "/", out);
-            else if (!f.getName().contains(".tmp-")) out.put(prefix + f.getName());
+            else if (!f.getName().contains(".tmp-") && !f.getName().endsWith(".journal")) out.put(prefix + f.getName());
         }
     }
 
@@ -154,6 +235,85 @@ final class FileBridge {
         try { p.out.close(); } catch (IOException ignored) {}
         //noinspection ResultOfMethodCallIgnored
         p.temp.delete();
+    }
+
+    // ---- patches (changed ranges only) ----
+
+    String patchBegin(String name, String newLength) throws IOException {
+        File target = file(name);
+        if (!target.isFile()) throw new IOException("no file to patch: " + name);
+        File journal = journalOf(target);
+        if (journal.exists()) rollBack(journal, target);
+        String token = UUID.randomUUID().toString();
+        patches.put(token, new Patch(target, journal, Long.parseLong(newLength)));
+        return token;
+    }
+
+    void patchWrite(String token, String offset, String b64) throws IOException {
+        Patch p = patches.get(token);
+        if (p == null) throw new IOException("no such patch");
+        p.at.add(new long[] { Long.parseLong(offset) });
+        p.data.add(Base64.decode(b64, Base64.NO_WRAP));
+    }
+
+    void patchCommit(String token) throws IOException {
+        Patch p = patches.remove(token);
+        if (p == null) throw new IOException("no such patch");
+        RandomAccessFile raf = new RandomAccessFile(p.target, "rw");
+        try {
+            long origLength = raf.length();
+            // 1. the journal: original length, then the original bytes under every range
+            FileOutputStream jf = new FileOutputStream(p.journal);
+            DataOutputStream j = new DataOutputStream(new BufferedOutputStream(jf, 65536));
+            try {
+                j.writeLong(origLength);
+                for (int i = 0; i < p.data.size(); i++) {
+                    long off = p.at.get(i)[0];
+                    int n = (int) Math.max(0, Math.min(p.data.get(i).length, origLength - off));
+                    if (n == 0) continue;
+                    byte[] old = new byte[n];
+                    raf.seek(off);
+                    raf.readFully(old);
+                    j.writeLong(off);
+                    j.writeInt(n);
+                    j.write(old);
+                }
+                if (p.newLength < origLength) {
+                    // a shorter file: the tail that the new length cuts off goes in too
+                    long off = p.newLength;
+                    while (off < origLength) {
+                        int n = (int) Math.min(1 << 20, origLength - off);
+                        byte[] old = new byte[n];
+                        raf.seek(off);
+                        raf.readFully(old);
+                        j.writeLong(off);
+                        j.writeInt(n);
+                        j.write(old);
+                        off += n;
+                    }
+                }
+                j.flush();
+                jf.getFD().sync();
+            } finally {
+                j.close();
+            }
+            // 2. the new bytes, the new length, synced
+            for (int i = 0; i < p.data.size(); i++) {
+                raf.seek(p.at.get(i)[0]);
+                raf.write(p.data.get(i));
+            }
+            raf.setLength(p.newLength);
+            raf.getFD().sync();
+        } finally {
+            raf.close();
+        }
+        // 3. done: the journal goes
+        //noinspection ResultOfMethodCallIgnored
+        p.journal.delete();
+    }
+
+    void patchAbort(String token) {
+        patches.remove(token);     // nothing was touched before commit
     }
 
     // ---- exports (the page's downloads) ----

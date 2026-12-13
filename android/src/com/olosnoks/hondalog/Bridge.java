@@ -65,6 +65,24 @@ final class Bridge {
         return "";
     }
 
+    // Patches: only the changed ranges of a file (0.2.5+). Offsets and lengths as decimal strings.
+    @JavascriptInterface public String filePatchBegin(String name, String newLength) {
+        try { return files.patchBegin(name, newLength); } catch (Exception e) { return err(e); }
+    }
+
+    @JavascriptInterface public String filePatchWrite(String token, String offset, String b64) {
+        try { files.patchWrite(token, offset, b64); return ""; } catch (Exception e) { return err(e); }
+    }
+
+    @JavascriptInterface public String filePatchCommit(String token) {
+        try { files.patchCommit(token); return ""; } catch (Exception e) { return err(e); }
+    }
+
+    @JavascriptInterface public String filePatchAbort(String token) {
+        files.patchAbort(token);
+        return "";
+    }
+
     // ---- exports (downloads) ----
 
     @JavascriptInterface public String exportBegin(String name, String mime) {
