@@ -138,6 +138,9 @@ public final class MainActivity extends Activity implements Bridge.Host {
             }
         });
         js.attach(web);
+        ShareProvider.listener = new ShareProvider.Listener() {
+            @Override public void taken(String token) { shareEvent("taken", token, ""); }
+        };
         setContentView(web);
         web.loadUrl(AssetServer.ORIGIN);
 
@@ -213,6 +216,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
 
     @Override protected void onDestroy() {
         if (web != null) {
+            ShareProvider.listener = null;
             js.detach();
             web.destroy();
         }
@@ -247,6 +251,42 @@ public final class MainActivity extends Activity implements Bridge.Host {
             return "?";
         }
     }
+
+    // ---- Send to Drive ----
+
+    private static final String DRIVE_APP = "com.google.android.apps.docs";
+
+    private void shareEvent(String kind, String token, String message) {
+        js.eval("window.__hondalogShare&&window.__hondalogShare(" + org.json.JSONObject.quote(kind) + ","
+                + org.json.JSONObject.quote(token) + "," + org.json.JSONObject.quote(message) + ")");
+    }
+
+    /** Opens Drive's own "Save to Drive" screen on the file; with no Drive on the radio, the list of apps that take files. */
+    @Override public void share(final String token, final String name) {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                Uri uri = ShareProvider.uri(token, name);
+                Intent i = new Intent(Intent.ACTION_SEND)
+                        .setType(FileBridge.guessMime(name))
+                        .putExtra(Intent.EXTRA_STREAM, uri)
+                        .putExtra(Intent.EXTRA_SUBJECT, name)
+                        .putExtra(Intent.EXTRA_TITLE, name)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                i.setClipData(android.content.ClipData.newRawUri(name, uri));
+                try {
+                    startActivity(new Intent(i).setPackage(DRIVE_APP));
+                } catch (ActivityNotFoundException | SecurityException noDrive) {
+                    try {
+                        startActivity(Intent.createChooser(i, "Google Drive is not on this radio. Send with"));
+                    } catch (ActivityNotFoundException | SecurityException e) {
+                        shareEvent("error", token, "Google Drive did not open: is it installed and turned on?");
+                    }
+                }
+            }
+        });
+    }
+
+    @Override public boolean shareTaken(String token) { return ShareProvider.wasTaken(this, token); }
 
     // ---- WebView version ----
 

@@ -110,6 +110,21 @@ export interface CodesView {
   clearedUnixMs: number | null;
 }
 
+/** Drives sent to Google Drive or not (wiring/sent.ts; the Android app only). */
+export interface DriveSendView {
+  /** Finished drives that have not gone to Drive. */
+  unsent: number;
+  /** Finished drives on the device. */
+  total: number;
+  /** The file is being made. */
+  busy: boolean;
+  /** Offered to Drive, not picked up yet. */
+  pending: { drives: number; atMs: number } | null;
+  /** The newest send Drive picked up. */
+  last: { drives: number; atMs: number } | null;
+  error: string;
+}
+
 /** What the TROUBLE CODES card can ask for (null: no ECU link here). */
 export interface CodeActions {
   read(): void;
@@ -197,6 +212,10 @@ export interface SessionData {
   stall: StallStatus;
   codes: CodesView;
   codeActions: CodeActions | null;
+  /** null: no Send to Drive here (not the Android app). */
+  driveSend: DriveSendView | null;
+  /** The tab F8 Setup should open (null: leave it). */
+  setupTab: string | null;
   /** Newest value of every channel by name (ECU, math, CYD). */
   channels: Record<string, ChannelState>;
   history: Record<string, History>;
@@ -240,6 +259,9 @@ export interface SessionActions {
   setStall(patch: Partial<StallStatus>): void;
   setCodes(codes: CodesView): void;
   setCodeActions(actions: CodeActions | null): void;
+  setDriveSend(view: DriveSendView | null): void;
+  /** Go to F8 Setup on a tab; null: the tab has been opened. */
+  openSetup(tab: string | null): void;
   /** Merge new channel states (by spec.name); feeds the 2 Hz history too. */
   updateChannels(states: ChannelState[]): void;
   /** Forget every channel (map reloaded, disconnected). */
@@ -305,6 +327,8 @@ export function initialSession(): SessionData {
     stall: { state: 'off', bufferS: 0, preS: 20, postS: 5, postLeftS: 0, count: 0, lastFile: null },
     codes: { mil: null, milSinceUnixMs: null, milDrive: null, milDriveT: null, busy: '', lastReadUnixMs: null, codes: [], error: '', clearedUnixMs: null },
     codeActions: null,
+    driveSend: null,
+    setupTab: null,
     channels: {},
     history: {},
     raw: {},
@@ -342,6 +366,8 @@ export const useSession = create<Session>()((set, get) => ({
   setStall: (patch) => set({ stall: { ...get().stall, ...patch } }),
   setCodes: (codes) => set({ codes }),
   setCodeActions: (codeActions) => set({ codeActions }),
+  setDriveSend: (driveSend) => set({ driveSend }),
+  openSetup: (setupTab) => set(setupTab ? { setupTab, screen: 'setup' } : { setupTab }),
 
   updateChannels: (states) => {
     if (!states.length) return;

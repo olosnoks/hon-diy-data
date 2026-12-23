@@ -146,6 +146,41 @@ export class SqliteDriveStore implements DriveStore {
     }
   }
 
+  /** Finished drives (never the one being recorded), the day files' included, newest first. */
+  finishedDrives(): DriveEntry[] {
+    return this.allEntries().filter((e) => e.kind === 'drive' && e.status !== 'recording');
+  }
+
+  /**
+   * One hondalog.db with only the finished drives named (Setup > Files > Send
+   * to Drive). Copied one drive at a time with ``pause`` between them, so the
+   * ECU polling gets its turn.
+   */
+  async exportDrives(names: Iterable<string>, pause: () => Promise<void> = async () => undefined): Promise<Uint8Array> {
+    const want = new Set(names);
+    const out = await HondalogDb.open(null);
+    const copy = async (from: HondalogDb) => {
+      const ids = from.conn.all("SELECT id, name FROM drives WHERE status != 'recording' ORDER BY id")
+        .filter(([, n]) => want.has(String(n))).map(([id]) => Number(id));
+      for (const id of ids) {
+        copyDrives(from, out, [id]);
+        await pause();
+      }
+    };
+    try {
+      const days = new Set([...want].map((n) => this.dayOf(n)).filter((d): d is string => d !== null));
+      for (const day of [...days].sort()) {
+        await this.archive!.withDay(day, copy);
+        this.archive!.release();
+      }
+      this.hdb.flushWriters();
+      await copy(this.hdb);
+      return out.export();
+    } finally {
+      out.close();
+    }
+  }
+
   /** drives.keep (Python Library.set_notes(keep=)). */
   async setKeep(name: string, keep: boolean): Promise<void> {
     if (this.dayOf(name) !== null) return this.on(name, (s) => s.markKeep(name, keep), true);

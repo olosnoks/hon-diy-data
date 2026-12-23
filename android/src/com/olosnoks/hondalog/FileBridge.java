@@ -329,6 +329,40 @@ final class FileBridge {
         return token;
     }
 
+    // ---- files lent to another app (Send to Drive) ----
+
+    /** A new file in cache/share/TOKEN/NAME. The one sent before stays (Drive may still be reading it); older ones go. */
+    String shareBegin(String name) throws IOException {
+        if (name == null || !name.matches("[A-Za-z0-9_-][A-Za-z0-9._-]*")) throw new IOException("bad file name");
+        File share = ShareProvider.dir(ctx);
+        File[] old = share.listFiles();
+        if (old != null) {
+            File newest = null;
+            for (File d : old) if (newest == null || d.lastModified() > newest.lastModified()) newest = d;
+            for (File d : old) if (d != newest) removeTree(d);
+        }
+        String token = UUID.randomUUID().toString();
+        File dir = new File(share, token);
+        if (!dir.mkdirs()) throw new IOException("no room in the app's cache");
+        pending.put(token, new Pending(new File(dir, ".tmp"), new File(dir, name), null));
+        return token;
+    }
+
+    private static void removeTree(File f) {
+        File[] fs = f.listFiles();
+        if (fs != null) for (File x : fs) removeTree(x);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
+    /** The file is complete: its name. */
+    String shareCommit(String token) throws IOException {
+        Pending p = pending.get(token);
+        if (p == null) throw new IOException("no such file to send");
+        writeCommit(token);
+        return p.target.getName();
+    }
+
     /** Finish an export: copy it into Download/hondalog. Returns where it went, for the toast. */
     String exportCommit(String token) throws IOException {
         Pending p = pending.remove(token);

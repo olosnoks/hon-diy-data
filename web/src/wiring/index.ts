@@ -9,6 +9,7 @@ import { TransportPort } from '../core/cyd/port';
 import { compileExpr } from '../core/expr';
 import { CAR_MAP_TEXT } from '../core/addressmap';
 import type { DriveStore, PortInfo, Transport } from '../core/types';
+import { useSession } from '../core/session';
 import { capabilities, getFileStore, getTransportPicker } from '../platform';
 import { getDeviceGps } from '../platform/nativegps';
 import { isNativeApp } from '../platform/native';
@@ -16,7 +17,9 @@ import { WebSerialTransport } from '../platform/webserial';
 import { registerBytesDeps } from '../ui/bytes/deps';
 import type { MemLink } from '../ui/bytes/model/scanner';
 import { harshKindAt, migrateLocalNotes } from '../ui/events/notes';
-import { drivesChanged } from '../ui/replay/source';
+import { drivesChanged, useDriveSource } from '../ui/replay/source';
+import { getFileSharer } from '../platform/nativeshare';
+import { DriveSender } from './sent';
 import { registerSetupDeps, type ConnectionControl } from '../ui/setup/deps';
 import { registerCydConnect } from '../ui/shell/actions';
 import { alarmSourceFromEngine } from '../ui/setup/AlarmsTab';
@@ -54,6 +57,20 @@ function storeForSetup(app: AppController): DriveStore {
     importDb: async (f) => { const n = await s.importDb(f); drivesChanged(); return n; },
     exportDb: () => s.exportDb(),
   };
+}
+
+/** Send to Drive (the Android app only). */
+let sender: DriveSender | null = null;
+
+async function startSender(app: AppController): Promise<void> {
+  const sharer = getFileSharer();
+  if (!sharer || !app.store) return;
+  sender = new DriveSender({
+    files: getFileStore(), store: app.store, sharer,
+    publish: (v) => useSession.getState().setDriveSend(v),
+  });
+  await sender.start();
+  useDriveSource.subscribe(() => sender?.refresh());      // recorded, deleted, imported
 }
 
 function registerDeps(app: AppController): void {
@@ -124,6 +141,7 @@ function registerDeps(app: AppController): void {
       plan: (policy) => app.storagePlan(policy),
       purge: (policy) => app.purge(policy),
     } : null,
+    driveSend: sender,
     picker,
     mapText: app.mapText,
     saveMap,
@@ -205,6 +223,7 @@ export async function startApp(): Promise<AppController> {
   const store = app.store;
   if (store) await migrateLocalNotes(store, globalThis.localStorage,
     async (drive, t) => harshKindAt(await store.loadDrive(drive), t)).catch((e: unknown) => { app.lastError = `notes: ${String(e)}`; });
+  await startSender(app).catch((e: unknown) => { app.lastError = `send to Drive: ${String(e)}`; });
   registerDeps(app);
   if (typeof window !== 'undefined') {
     flushOnHide(app);

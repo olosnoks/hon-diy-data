@@ -148,6 +148,11 @@ browser's downloads.)
   drives. Before this, every save rewrote every drive ever recorded, so the
   live data froze for longer and longer as drives piled up. The first start of
   0.2.5 moves all the old drives at once and can take a little while.
+- Sending to Google Drive: **F8 Setup → Files → Send new** (or tap "6 to send"
+  in the top bar), then **Save** on Drive's screen. The Drive app must be on the
+  radio and signed in. The upload needs internet, which the radio does not have
+  while CarPlay is on. A drive counts as sent once Drive has read the file;
+  check Drive itself to see that the upload finished.
 - Exporting for the laptop: **F8 Setup → Files → Export hondalog.db** saves to
   **Download/hondalog/** on the radio. The export holds every drive, the day
   files' too, in one `hondalog.db`. Copy it onto a USB stick with the File

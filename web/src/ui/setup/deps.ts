@@ -51,7 +51,22 @@ export interface StorageControl {
   purge(policy: RetentionPolicy): Promise<PurgeResult>;
 }
 
+/** Send drives to the Google Drive app, and remember which went (wiring/sent.ts; the Android app only).
+ *  What it is doing is in the session (``driveSend``). */
+export interface DriveSendControl {
+  /** 'new': the drives not sent yet; 'all': every finished drive. */
+  send(which: 'new' | 'all'): Promise<void>;
+  /** The owner says the file that was offered did reach Drive. */
+  confirm(): Promise<void>;
+  /** The last file did not reach Drive after all: its drives count as not sent again. */
+  undo(): Promise<void>;
+  /** Everything is already copied elsewhere: count from now on. */
+  markAll(): Promise<void>;
+}
+
 export interface SetupDeps {
+  /** Send to Drive on the Files tab (null: not the Android app). */
+  driveSend: DriveSendControl | null;
   /** Storage use, limits and purge on the Files tab (null: no drive store in this build). */
   storage: StorageControl | null;
   alarms: AlarmSource | null;

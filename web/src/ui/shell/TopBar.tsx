@@ -138,13 +138,14 @@ export function TopBar() {
   const stall = useSession((s) => s.stall);
   const rec = useSession((s) => s.recording);
   const marks = useSession((s) => s.marks.length);
+  const unsent = useSession((s) => s.driveSend?.unsent ?? 0);
   const now = useSecondTick(rec.active);
   const stageW = useStageSize().width;
   const narrow = stageW < NARROW_BELOW;
   const touch = useTouchOnly();
   // fit: start from everything whenever what is shown changes, then drop until it fits
   const statusRef = useRef<HTMLDivElement>(null);
-  const fitKey = `${ecu.state}|${ecu.errors > 0}|${ecu.detail ?? ''}|${stall.state}|${cyd.state}|${cyd.mapMatch}|${rec.active}|${Math.round(stageW)}`;
+  const fitKey = `${ecu.state}|${ecu.errors > 0}|${ecu.detail ?? ''}|${stall.state}|${cyd.state}|${cyd.mapMatch}|${rec.active}|${unsent}|${Math.round(stageW)}`;
   const [fitState, setFitState] = useState({ key: fitKey, level: 0 });
   const fit = fitState.key === fitKey ? fitState.level : 0;
   useLayoutEffect(() => {
@@ -216,6 +217,12 @@ export function TopBar() {
         >
           {st.text}
         </span>}
+        {unsent > 0 && (
+          <button type="button" title={`${unsent} drive${unsent === 1 ? '' : 's'} not sent to Google Drive yet`} style={chipBtn} data-testid="status-unsent"
+            onClick={() => useSession.getState().openSetup('files')}>
+            <ChipBody c={{ text: `${unsent} to send`, color: t.warn, shape: 'square' }} t={t} />
+          </button>
+        )}
         {fit < 4 && !(cyd.state === 'off' && isNativeApp()) && (     /* the radio app needs no CYD: no "CYD off" there */
           <button type="button" title={cyd.state === 'ok' || cyd.state === 'connecting' || !cydConnectAction() ? c.title : `${c.title} · click to connect`}
             onClick={() => {

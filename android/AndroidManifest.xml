@@ -30,6 +30,11 @@
     <!-- exports to Download/ on Android 9 and older; 10+ uses MediaStore and needs none -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
+    <!-- Setup > Files > Send to Drive hands the file to the Google Drive app (Android 11+ hides apps not named here) -->
+    <queries>
+        <package android:name="com.google.android.apps.docs" />
+    </queries>
+
     <application
         android:label="SkonData"
         android:icon="@drawable/ic_launcher"
@@ -62,6 +67,13 @@
             android:name=".DashService"
             android:foregroundServiceType="location"
             android:exported="false" />
+
+        <!-- lends the file of a "Send to Drive" to the app it was sent to, for reading only -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="com.olosnoks.hondalog.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!-- optional: start with the radio (App settings, from the app's notification, turns it on) -->
         <receiver android:name=".BootReceiver" android:exported="true">

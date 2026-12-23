@@ -8,7 +8,7 @@
  * drive store, map store); everything has a safe default.
  */
 
-import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { DriveStore, PortInfo, TransportPicker } from '../../core/types';
 import { useSession } from '../../core/session';
 import { DARKER, DRACULA, FONTS, type Theme } from '../theme';
@@ -24,7 +24,8 @@ import { isNativeApp, nativeAppVersion } from '../../platform/native';
 import type { CydClient } from './cyd/client';
 import { CydTab, type Confirm } from './cyd/CydTab';
 import { useCable, type Protocol } from './settings';
-import { registeredSetupDeps, setupDepsVersion, subscribeSetupDeps, type ConnectionControl, type PlatformFacts, type SetupDeps, type StorageControl } from './deps';
+import { registeredSetupDeps, setupDepsVersion, subscribeSetupDeps, type ConnectionControl, type DriveSendControl, type PlatformFacts, type SetupDeps, type StorageControl } from './deps';
+import { SendCard } from './SendCard';
 import { StorageCard } from './StorageCard';
 import pkg from '../../../package.json';
 
@@ -48,7 +49,7 @@ function defaultPlatform(): PlatformFacts {
 
 export function defaultSetupDeps(): SetupDeps {
   return {
-    alarms: null, cyd: null, store: null, storage: null, picker: null, mapText: SHIPPED_MAP, saveMap: null, platform: defaultPlatform,
+    alarms: null, cyd: null, store: null, storage: null, driveSend: null, picker: null, mapText: SHIPPED_MAP, saveMap: null, platform: defaultPlatform,
     versions: { app: pkg.version }, confirm: (text) => window.confirm(text), connection: null,
   };
 }
@@ -191,7 +192,7 @@ function CableTab(props: { picker: TransportPicker | null; notes: string[]; conn
   );
 }
 
-function FilesTab(props: { store: DriveStore | null; storage: StorageControl | null; mapText: string; saveMap: ((t: string) => Promise<void>) | null; confirm: Confirm }) {
+function FilesTab(props: { store: DriveStore | null; storage: StorageControl | null; driveSend: DriveSendControl | null; mapText: string; saveMap: ((t: string) => Promise<void>) | null; confirm: Confirm }) {
   const t = useTheme();
   const [msg, setMsg] = useState('');
   const dbInput = useRef<HTMLInputElement>(null);
@@ -223,6 +224,7 @@ function FilesTab(props: { store: DriveStore | null; storage: StorageControl | n
   };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 860 }}>
+      {props.driveSend && <SendCard control={props.driveSend} confirm={props.confirm} />}
       <Card title="Drive database (hondalog.db)">
         <Note style={{ marginTop: 0 }}>The same SQLite file as the Python app: drives move between the two.</Note>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -285,7 +287,7 @@ function AboutTab(props: { versions: Record<string, string>; platform: PlatformF
     <Card title="About" style={{ maxWidth: 760 }}>
       {rows.map(([k, v]) => <Row key={k} label={k}><span style={mono}>{v}</span></Row>)}
       {props.platform.notes.map((n) => <Note key={n}>{n}</Note>)}
-      <Note>No network at runtime except cached OpenStreetMap tiles on the GPS map and the Downloads tab's release check. No analytics. No GPS data leaves the device.</Note>
+      <Note>No network at runtime except cached OpenStreetMap tiles on the GPS map and the Downloads tab's release check. No analytics. Drives (their GPS track included) leave the device only when you export them or send them to Drive.</Note>
     </Card>
   );
 }
@@ -299,6 +301,12 @@ export default function SetupScreen(props: SetupScreenProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const deps = useMemo<SetupDeps>(() => ({ ...defaultSetupDeps(), ...registeredSetupDeps(), ...props.deps }), [props.deps, depsVersion]);
   const [tab, setTab] = useState<SetupTab>(props.initialTab ?? 'alarms');
+  const wanted = useSession((s) => s.setupTab);
+  useEffect(() => {
+    if (!wanted) return;
+    if (TABS.some(([k]) => k === wanted)) setTab(wanted as SetupTab);
+    useSession.getState().openSetup(null);
+  }, [wanted]);
   const [mapText, setMapText] = useState(deps.mapText);
   const saveMap = deps.saveMap ? async (t: string) => { await deps.saveMap!(t); setMapText(t); } : null;
   const ecuPort = useCable((s) => s.ecuPort);
@@ -319,7 +327,7 @@ export default function SetupScreen(props: SetupScreenProps) {
           )}
           {tab === 'units' && <UnitsTab />}
           {tab === 'cable' && <CableTab picker={deps.picker} notes={platform.notes} connection={deps.connection} />}
-          {tab === 'files' && <FilesTab store={deps.store} storage={deps.storage} mapText={mapText} saveMap={saveMap} confirm={deps.confirm} />}
+          {tab === 'files' && <FilesTab store={deps.store} storage={deps.storage} driveSend={deps.driveSend} mapText={mapText} saveMap={saveMap} confirm={deps.confirm} />}
           {tab === 'theme' && <ThemeTab />}
           {tab === 'downloads' && <DownloadsTab running={nativeAppVersion() ?? deps.versions.app ?? pkg.version} />}
           {tab === 'about' && <AboutTab versions={deps.versions} platform={platform} mapText={mapText} />}

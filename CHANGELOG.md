@@ -9,6 +9,20 @@ against the simulators and the host builds of the firmware cores.
 
 ## Unreleased
 
+### Version 0.2.6
+
+- **Android: Send to Google Drive** (F8 Setup → Files). **Send new** puts the drives that have not gone yet into one
+  database file and opens the Drive app's own save screen on it; **Send everything** sends every finished drive. Drive
+  uploads with its own sign-in, so SkonData holds no keys. The drive being recorded is never included.
+- **Drives not sent yet are counted** in the top bar ("6 to send"); a tap opens Setup → Files. A drive counts as sent
+  once Drive has read the file to its end (kept in `sent.json`), also when that happens with SkonData closed. A
+  cancelled send leaves its drives unsent. Android does not say whether the upload itself finished, so the last send can
+  be taken back ("Not in Drive? Count as not sent"). "Mark all as sent" is for drives already copied another way.
+- The file is lent through `ShareProvider` (not exported, read only, only the file sent); the app's cache keeps the last
+  two files.
+- Tested: 9 new web tests, and the app in Chrome at 1280x720 with a stand-in for the Android side. Not run on the radio
+  or with the real Drive app yet.
+
 ### Version 0.2.5
 
 - **Android: live data no longer freezes every few seconds.** While recording, the app saved `hondalog.db` every 10 s

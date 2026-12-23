@@ -87,10 +87,10 @@ export function nativeAppVersion(): string | null {
   }
 }
 
-const CHUNK = 192 * 1024; // bytes per bridge call (a multiple of 3: no padding mid-stream)
+export const CHUNK = 192 * 1024; // bytes per bridge call (a multiple of 3: no padding mid-stream)
 
 /** Give the page a turn between bridge calls: a save never holds up the ECU polling for long. */
-const yieldToPage = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+export const yieldToPage = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 export function toBase64(bytes: Uint8Array): string {
   let out = '';

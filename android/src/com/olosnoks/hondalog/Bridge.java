@@ -13,6 +13,9 @@ final class Bridge {
     interface Host {
         void toast(String text);
         String versionName();
+        /** Hand cache/share/TOKEN/NAME to the Google Drive app. */
+        void share(String token, String name);
+        boolean shareTaken(String token);
     }
 
     private final FileBridge files;
@@ -103,6 +106,28 @@ final class Bridge {
             return err(e);
         }
     }
+
+    // ---- Send to Drive (0.2.6+; what happens next comes back through window.__hondalogShare) ----
+
+    @JavascriptInterface public String shareBegin(String name) {
+        try { return files.shareBegin(name); } catch (Exception e) { return err(e); }
+    }
+
+    @JavascriptInterface public String shareChunk(String token, String b64) {
+        try { files.writeChunk(token, b64); return ""; } catch (Exception e) { return err(e); }
+    }
+
+    @JavascriptInterface public String shareCommit(String token) {
+        try { host.share(token, files.shareCommit(token)); return ""; } catch (Exception e) { return err(e); }
+    }
+
+    @JavascriptInterface public String shareAbort(String token) {
+        files.writeAbort(token);
+        return "";
+    }
+
+    /** "taken" once the other app has read the whole file, else "". */
+    @JavascriptInterface public String shareState(String token) { return host.shareTaken(token) ? "taken" : ""; }
 
     // ---- storage ----
 
