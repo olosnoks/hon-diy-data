@@ -19,6 +19,8 @@ against the simulators and the host builds of the firmware cores.
   the readings over it: tach arc, speed, gear, coolant, volts, intake, MAP, trim, AFR, timing, throttle, trouble codes,
   alarms and MARK. The road behind the car is coloured by rpm. **Gauges** goes back; the app remembers which one you
   used last.
+- **The tach arc is the shift light**: the whole arc changes colour as the revs climb, turns green from 6200 rpm (shift
+  now) and red from the 6800 redline.
 - The map draws less often when the radio is slow, because reading the ECU comes first.
 - Checked in Chrome on a PC with the simulator and real map data; the download code was run on a PC against the real
   release. Not run on the radio yet.

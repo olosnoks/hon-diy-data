@@ -15,13 +15,13 @@ import { mmss } from '../shell/format';
 import { useStageSize } from '../shell/Stage';
 import { useTheme } from '../shell/useTheme';
 import { hatch } from '../live/marks';
+import { REDLINE, SHIFT_FROM, tachColour } from './tachcolour';
 import { STALL_ZONE } from '../live/IdleBar';
 
 const HudMap = lazy(() => import('./HudMap'));
 
 /** D16Y8. */
 export const RPM_MAX = 7500;
-export const REDLINE = 6800;
 
 const GLASS = 'rgba(20,21,31,0.80)';
 const fresh = (s: ReturnType<typeof useSession.getState>, n: string) => (s.channels[n]?.fresh ? s.channels[n]!.value : null);
@@ -32,11 +32,11 @@ export function gearText(rpm: number | null, vss: number | null): string {
   return String(gearOfRatio(rpm / vss, undefined, 0.08) || 'N');
 }
 
-/** The tach's band: '' normal, 'stall' (stopped or crawling with the engine running low), 'hot' from 5500, 'red'. */
-export function rpmZone(rpm: number | null, vss: number | null): '' | 'stall' | 'hot' | 'red' {
+/** The tach's band: '' normal, 'stall' (stopped or crawling with the engine running low), 'shift' where to change up, 'red'. */
+export function rpmZone(rpm: number | null, vss: number | null): '' | 'stall' | 'shift' | 'red' {
   if (rpm === null) return '';
   if (rpm >= REDLINE) return 'red';
-  if (rpm >= 5500) return 'hot';
+  if (rpm >= SHIFT_FROM) return 'shift';
   return rpm > 50 && rpm < STALL_ZONE && (vss ?? 0) < 15 ? 'stall' : '';
 }
 
@@ -55,20 +55,21 @@ function Tach({ t }: { t: Theme }) {
   const x = (r: number) => 14 + (W - 28) * (r / RPM_MAX);
   // the bow's height at x (a parabola)
   const y = (px: number) => { const u = (px - 14) / (W - 28); return (1 - u) ** 2 * (H - 12) + 2 * (1 - u) * u * BOW + u ** 2 * (H - 12); };
-  const colour = zone === 'red' ? t.alarm : zone === 'stall' ? t.warn : zone === 'hot' ? t.livePoint : t.accent;
+  const colour = zone === 'stall' ? t.warn : tachColour(rpm ?? 0, t);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} data-testid="hud-tach" data-zone={zone} aria-label="RPM" style={{ position: 'absolute', left: '50%', bottom: 24, width: '62%', transform: 'translateX(-50%)', overflow: 'visible' }}>
       <defs>
         <clipPath id="hud-lit"><rect x="0" y="-120" width={x(frac * RPM_MAX)} height={H + 160} /></clipPath>
-        <linearGradient id="hud-tach" x1="0" x2="1">
-          <stop offset="0" stopColor={t.series[2]} /><stop offset="0.45" stopColor={t.accent} /><stop offset="0.74" stopColor={t.livePoint} /><stop offset="0.9" stopColor={t.alarm} />
-        </linearGradient>
+        <clipPath id="hud-shift"><rect x={x(SHIFT_FROM)} y="-120" width={x(REDLINE) - x(SHIFT_FROM)} height={H + 160} /></clipPath>
+        <clipPath id="hud-red"><rect x={x(REDLINE)} y="-120" width={W} height={H + 160} /></clipPath>
       </defs>
       <path d={ARC} fill="none" stroke="#0E0F16" strokeOpacity="0.72" strokeWidth="46" strokeLinecap="round" />
       <path d={ARC} fill="none" stroke={t.line} strokeWidth="26" strokeDasharray="9 4" />
+      <path d={ARC} clipPath="url(#hud-shift)" fill="none" stroke={t.ok} strokeOpacity="0.45" strokeWidth="26" strokeDasharray="9 4" />
+      <path d={ARC} clipPath="url(#hud-red)" fill="none" stroke={t.alarm} strokeOpacity="0.45" strokeWidth="26" strokeDasharray="9 4" />
       <g clipPath="url(#hud-lit)">
         <path d={ARC} fill="none" stroke={colour} strokeOpacity="0.3" strokeWidth="44" />
-        <path d={ARC} fill="none" stroke={zone === 'red' || zone === 'stall' ? colour : 'url(#hud-tach)'} strokeWidth="26" strokeDasharray="9 4" />
+        <path d={ARC} fill="none" data-testid="hud-arc" stroke={colour} strokeWidth="26" strokeDasharray="9 4" />
       </g>
       {[0, 1, 2, 3, 4, 5, 6, 7].map((k) => (
         <text key={k} x={x(k * 1000)} y={y(x(k * 1000)) - 24} textAnchor="middle" fontFamily={FONTS.mono} fontSize="19" fontWeight="800"

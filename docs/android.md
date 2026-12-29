@@ -160,7 +160,9 @@ browser's downloads.)
 - **Map view (0.3.0 and newer):** F2 Drive → **Map view** fills the screen with the
   map and puts the readings over it. **−** and **+** zoom, **3D** switches to a flat
   map with north up, **Gauges** goes back to the gauges. The app opens on
-  the one you used last. The trail behind the car is coloured by rpm.
+  the one you used last. The tach arc changes colour
+  as the revs climb: green (6200 to 6800 rpm) is where to shift, red is past the
+  redline. The trail behind the car is coloured by rpm.
 - Exporting for the laptop: **F8 Setup → Files → Export hondalog.db** saves to
   **Download/hondalog/** on the radio. The export holds every drive, the day
   files' too, in one `hondalog.db`. Copy it onto a USB stick with the File

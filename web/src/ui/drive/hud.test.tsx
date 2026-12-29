@@ -5,6 +5,8 @@ import type { ChannelState } from '../../core/types';
 import DriveScreen from './index';
 import { gearText, rpmZone } from './Hud';
 import { angleDiff, cameraFor, Follower, frameGap } from './follow';
+import { tachColour } from './tachcolour';
+import { DARKER, DRACULA } from '../theme';
 import { addTrail, clearTrail, trailGeojson, TRAIL_MAX } from './trail';
 
 vi.mock('./HudMap', () => ({ default: () => <div data-testid="hud-map" /> }));
@@ -52,8 +54,19 @@ describe('Drive layouts', () => {
   });
 
   it('knows a stall risk, the redline and neutral', () => {
-    expect([rpmZone(450, 0), rpmZone(450, 60), rpmZone(0, 0), rpmZone(3000, 60), rpmZone(5600, 60), rpmZone(6900, 60), rpmZone(null, 0)]).toEqual(['stall', '', '', '', 'hot', 'red', '']);
+    expect([rpmZone(450, 0), rpmZone(450, 60), rpmZone(0, 0), rpmZone(3000, 60), rpmZone(6300, 60), rpmZone(6900, 60), rpmZone(null, 0)]).toEqual(['stall', '', '', '', 'shift', 'red', '']);
     expect([gearText(3065, 110.7), gearText(3000, 95), gearText(800, 0), gearText(null, 50)]).toEqual(['5', 'N', '', '']);
+  });
+});
+
+describe('the tach colour', () => {
+  it('changes all the way up, green to shift, red from the redline', () => {
+    for (const t of [DRACULA, DARKER]) {
+      const c = [800, 1500, 3000, 4500, 5600].map((r) => tachColour(r, t));
+      expect(c.every((h) => /^#[0-9a-f]{6}$/i.test(h))).toBe(true);
+      expect(new Set(c).size).toBe(5);
+      expect([6199, 6200, 6799, 6800].map((r) => tachColour(r, t))).toEqual([t.warn, t.ok, t.ok, t.alarm]);
+    }
   });
 });
 
