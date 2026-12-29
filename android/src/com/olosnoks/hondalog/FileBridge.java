@@ -38,6 +38,8 @@ final class FileBridge {
     private final Context ctx;
     private final File root;
     private final Map<String, Pending> pending = new ConcurrentHashMap<String, Pending>();
+    /** held while a stored file is replaced or patched, and while one is copied for an export */
+    private final Object saves = new Object();
     private final Map<String, Patch> patches = new ConcurrentHashMap<String, Patch>();
 
     /**
@@ -146,7 +148,7 @@ final class FileBridge {
         }
     }
 
-    private File file(String name) throws IOException {
+    File file(String name) throws IOException {
         if (name == null || name.isEmpty()) throw new IOException("bad file name");
         for (String part : name.split("/")) {
             if (part.isEmpty() || part.equals(".") || part.equals("..")) throw new IOException("bad file name: " + name);
@@ -222,7 +224,9 @@ final class FileBridge {
         } finally {
             p.out.close();
         }
-        if (!p.temp.renameTo(p.target)) {
+        boolean moved;
+        synchronized (saves) { moved = p.temp.renameTo(p.target); }
+        if (!moved) {
             //noinspection ResultOfMethodCallIgnored
             p.temp.delete();
             throw new IOException("could not replace " + p.target.getName());
@@ -259,6 +263,10 @@ final class FileBridge {
     void patchCommit(String token) throws IOException {
         Patch p = patches.remove(token);
         if (p == null) throw new IOException("no such patch");
+        synchronized (saves) { apply(p); }
+    }
+
+    private static void apply(Patch p) throws IOException {
         RandomAccessFile raf = new RandomAccessFile(p.target, "rw");
         try {
             long origLength = raf.length();
@@ -331,36 +339,41 @@ final class FileBridge {
 
     // ---- files lent to another app (Send to Drive) ----
 
-    /** A new file in cache/share/TOKEN/NAME. The one sent before stays (Drive may still be reading it); older ones go. */
-    String shareBegin(String name) throws IOException {
+    /**
+     * Where a packed database goes: a new folder TOKEN in cache/share (lent to Drive from there) or
+     * cache/pack (on its way to Download). The last file shared stays, Drive may still be reading it;
+     * older ones go, and so does whatever a pack cut short left behind.
+     */
+    File packTarget(boolean share, String name) throws IOException {
         if (name == null || !name.matches("[A-Za-z0-9_-][A-Za-z0-9._-]*")) throw new IOException("bad file name");
-        File share = ShareProvider.dir(ctx);
-        File[] old = share.listFiles();
+        File parent = share ? ShareProvider.dir(ctx) : new File(ctx.getCacheDir(), "pack");
+        File[] old = parent.listFiles();
         if (old != null) {
             File newest = null;
-            for (File d : old) if (newest == null || d.lastModified() > newest.lastModified()) newest = d;
+            if (share) for (File d : old) if (newest == null || d.lastModified() > newest.lastModified()) newest = d;
             for (File d : old) if (d != newest) removeTree(d);
         }
-        String token = UUID.randomUUID().toString();
-        File dir = new File(share, token);
+        File dir = new File(parent, UUID.randomUUID().toString());
         if (!dir.mkdirs()) throw new IOException("no room in the app's cache");
-        pending.put(token, new Pending(new File(dir, ".tmp"), new File(dir, name), null));
-        return token;
+        return new File(dir, name);
     }
 
-    private static void removeTree(File f) {
+    static void removeTree(File f) {
         File[] fs = f.listFiles();
         if (fs != null) for (File x : fs) removeTree(x);
         //noinspection ResultOfMethodCallIgnored
         f.delete();
     }
 
-    /** The file is complete: its name. */
-    String shareCommit(String token) throws IOException {
-        Pending p = pending.get(token);
-        if (p == null) throw new IOException("no such file to send");
-        writeCommit(token);
-        return p.target.getName();
+    /** A copy of a stored file as its last complete save left it (no save runs during the copy). */
+    void snapshot(String name, File to) throws IOException {
+        synchronized (saves) {
+            File from = file(name);
+            File journal = journalOf(from);
+            if (journal.exists()) rollBack(journal, from);
+            OutputStream out = new FileOutputStream(to);
+            try { copy(from, out); } finally { out.close(); }
+        }
     }
 
     /** Finish an export: copy it into Download/hondalog. Returns where it went, for the toast. */
@@ -369,49 +382,55 @@ final class FileBridge {
         if (p == null) throw new IOException("no such export");
         p.out.close();
         try {
-            String name = p.target.getName();
-            if (Build.VERSION.SDK_INT >= 29) {
-                ContentResolver cr = ctx.getContentResolver();
-                ContentValues v = new ContentValues();
-                v.put("_display_name", name);
-                v.put("mime_type", p.mime);
-                v.put("relative_path", Environment.DIRECTORY_DOWNLOADS + "/hondalog");
-                Uri uri = cr.insert(Uri.parse("content://media/external/downloads"), v);
-                if (uri == null) throw new IOException("Download folder is not available");
-                OutputStream out = cr.openOutputStream(uri);
-                if (out == null) throw new IOException("Download folder is not writable");
-                try {
-                    copy(p.temp, out);
-                } finally {
-                    out.close();
-                }
-                return Environment.DIRECTORY_DOWNLOADS + "/hondalog/" + name;
-            }
-            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "hondalog");
-            if (!dir.isDirectory() && !dir.mkdirs()) {
-                dir = new File(ctx.getExternalFilesDir(null), "exports");   // no storage permission: app folder
-                //noinspection ResultOfMethodCallIgnored
-                dir.mkdirs();
-            }
-            File dest = new File(dir, name);
-            for (int i = 1; dest.exists(); i++) dest = new File(dir, stem(name) + " (" + i + ")" + ext(name));
-            OutputStream out = new FileOutputStream(dest);
-            try {
-                copy(p.temp, out);
-            } finally {
-                out.close();
-            }
-            return dest.getAbsolutePath();
+            return toDownloads(p.temp, p.target.getName(), p.mime);
         } finally {
             //noinspection ResultOfMethodCallIgnored
             p.temp.delete();
         }
     }
 
+    String toDownloads(File from, String mime) throws IOException { return toDownloads(from, from.getName(), mime); }
+
+    /** Copy a file into Download/hondalog. Returns where it went. */
+    private String toDownloads(File from, String name, String mime) throws IOException {
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentResolver cr = ctx.getContentResolver();
+            ContentValues v = new ContentValues();
+            v.put("_display_name", name);
+            v.put("mime_type", mime);
+            v.put("relative_path", Environment.DIRECTORY_DOWNLOADS + "/hondalog");
+            Uri uri = cr.insert(Uri.parse("content://media/external/downloads"), v);
+            if (uri == null) throw new IOException("Download folder is not available");
+            OutputStream out = cr.openOutputStream(uri);
+            if (out == null) throw new IOException("Download folder is not writable");
+            try {
+                copy(from, out);
+            } finally {
+                out.close();
+            }
+            return Environment.DIRECTORY_DOWNLOADS + "/hondalog/" + name;
+        }
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "hondalog");
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            dir = new File(ctx.getExternalFilesDir(null), "exports");   // no storage permission: app folder
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        File dest = new File(dir, name);
+        for (int i = 1; dest.exists(); i++) dest = new File(dir, stem(name) + " (" + i + ")" + ext(name));
+        OutputStream out = new FileOutputStream(dest);
+        try {
+            copy(from, out);
+        } finally {
+            out.close();
+        }
+        return dest.getAbsolutePath();
+    }
+
     private static void copy(File from, OutputStream out) throws IOException {
         InputStream in = new FileInputStream(from);
         try {
-            byte[] b = new byte[65536];
+            byte[] b = new byte[1 << 20];
             int n;
             while ((n = in.read(b)) > 0) out.write(b, 0, n);
         } finally {
@@ -426,6 +445,7 @@ final class FileBridge {
     static String guessMime(String name) {
         String n = name.toLowerCase();
         if (n.endsWith(".db") || n.endsWith(".sqlite")) return "application/x-sqlite3";
+        if (n.endsWith(".zip")) return "application/zip";
         if (n.endsWith(".csv")) return "text/csv";
         if (n.endsWith(".gpx")) return "application/gpx+xml";
         if (n.endsWith(".kml")) return "application/vnd.google-earth.kml+xml";

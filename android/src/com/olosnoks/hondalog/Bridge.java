@@ -22,13 +22,17 @@ final class Bridge {
     private final UsbBridge usb;
     private final GpsBridge gps;
     private final UpdateBridge update;
+    private final PackBridge pack;
+    private final java.io.File shareDir;
     private final Host host;
 
-    Bridge(FileBridge files, UsbBridge usb, GpsBridge gps, UpdateBridge update, Host host) {
+    Bridge(FileBridge files, UsbBridge usb, GpsBridge gps, UpdateBridge update, PackBridge pack, java.io.File shareDir, Host host) {
         this.files = files;
         this.usb = usb;
         this.gps = gps;
         this.update = update;
+        this.pack = pack;
+        this.shareDir = shareDir;
         this.host = host;
     }
 
@@ -107,22 +111,19 @@ final class Bridge {
         }
     }
 
+    // ---- one database file of many drives (progress comes back through window.__hondalogPack) ----
+
+    @JavascriptInterface public String packStart(String job, String spec) {
+        try { pack.start(job, spec); return ""; } catch (Exception e) { return err(e); }
+    }
+
     // ---- Send to Drive (0.2.6+; what happens next comes back through window.__hondalogShare) ----
 
-    @JavascriptInterface public String shareBegin(String name) {
-        try { return files.shareBegin(name); } catch (Exception e) { return err(e); }
-    }
-
-    @JavascriptInterface public String shareChunk(String token, String b64) {
-        try { files.writeChunk(token, b64); return ""; } catch (Exception e) { return err(e); }
-    }
-
-    @JavascriptInterface public String shareCommit(String token) {
-        try { host.share(token, files.shareCommit(token)); return ""; } catch (Exception e) { return err(e); }
-    }
-
-    @JavascriptInterface public String shareAbort(String token) {
-        files.writeAbort(token);
+    /** Open Drive on the file a pack made (its "done" result). */
+    @JavascriptInterface public String shareOpen(String token) {
+        java.io.File[] f = token.matches("[A-Za-z0-9-]+") ? new java.io.File(shareDir, token).listFiles() : null;
+        if (f == null || f.length != 1) return ERR + "the file to send is gone";
+        host.share(token, f[0].getName());
         return "";
     }
 

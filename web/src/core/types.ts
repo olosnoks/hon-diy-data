@@ -184,6 +184,9 @@ export interface DriveStore {
   deleteDrive(name: string, opts?: { allowKeep?: boolean }): Promise<void>;
   importDb(file: Uint8Array): Promise<number>;
   exportDb(): Promise<Uint8Array>;
+  /** The Android app: save drives to its Download folder without holding up the page ('today', 'week': finished
+   *  drives of today or the last 7 days). Resolves where, and the size. */
+  exportToDownloads?(range: 'today' | 'week' | 'all', onProgress: (p: { done: number; total: number }) => void): Promise<{ where: string; bytes: number }>;
   /** Mark a drive keep (or not). */
   setKeep?(name: string, keep: boolean): Promise<void>;
   /** A CSV / MSL / MLG log file as a new drive; resolves the drive's name. */

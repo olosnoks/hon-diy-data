@@ -13,7 +13,7 @@ import type { DriveStore, PortInfo, TransportPicker } from '../../core/types';
 import { useSession } from '../../core/session';
 import { DARKER, DRACULA, FONTS, type Theme } from '../theme';
 import { useTheme as useShellTheme } from '../shell/useTheme';
-import { Button, Card, Check, downloadFile, mono, Note, readFileAsBytes, Select, Tabs, ThemeContext, useTheme } from '../bytes/controls';
+import { Button, Card, Check, downloadFile, mono, Note, ProgressBlock, readFileAsBytes, Select, Tabs, ThemeContext, useTheme } from '../bytes/controls';
 import { SHIPPED_MAP } from '../bytes/deps';
 import { CAR_MAP_TEXT } from '../../core/addressmap/car-map';
 import { tryParse } from '../bytes/MapView';
@@ -195,16 +195,24 @@ function CableTab(props: { picker: TransportPicker | null; notes: string[]; conn
 function FilesTab(props: { store: DriveStore | null; storage: StorageControl | null; driveSend: DriveSendControl | null; mapText: string; saveMap: ((t: string) => Promise<void>) | null; confirm: Confirm }) {
   const t = useTheme();
   const [msg, setMsg] = useState('');
+  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
   const dbInput = useRef<HTMLInputElement>(null);
   const mapInput = useRef<HTMLInputElement>(null);
   const map = tryParse(props.mapText).map;
-  const exportDb = async () => {
+  const exportDb = async (range: 'today' | 'week' | 'all' = 'all') => {
     if (!props.store) return;
     try {
+      if (props.store.exportToDownloads) {
+        setMsg('');
+        setExporting({ done: 0, total: 0 });
+        const r = await props.store.exportToDownloads(range, setExporting);
+        setMsg(`Saved to ${r.where} (${(r.bytes / 1048576).toFixed(1)} MB)`);
+        return;
+      }
       const data = await props.store.exportDb();
       downloadFile('hondalog.db', data);
       setMsg(`hondalog.db exported (${(data.length / 1048576).toFixed(1)} MB)`);
-    } catch (e) { setMsg((e as Error).message); }
+    } catch (e) { setMsg(`not exported: ${(e as Error).message}`); } finally { setExporting(null); }
   };
   const importDb = async (f: File | undefined) => {
     if (!f || !props.store) return;
@@ -227,11 +235,14 @@ function FilesTab(props: { store: DriveStore | null; storage: StorageControl | n
       {props.driveSend && <SendCard control={props.driveSend} confirm={props.confirm} />}
       <Card title="Drive database (hondalog.db)">
         <Note style={{ marginTop: 0 }}>The same SQLite file as the Python app: drives move between the two.</Note>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <Button disabled={!props.store} onClick={() => void exportDb()}>Export hondalog.db</Button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {props.store?.exportToDownloads && <Button disabled={!!exporting} onClick={() => void exportDb('today')}>Export today</Button>}
+          {props.store?.exportToDownloads && <Button disabled={!!exporting} onClick={() => void exportDb('week')}>Export last 7 days</Button>}
+          <Button disabled={!props.store || !!exporting} onClick={() => void exportDb()}>{props.store?.exportToDownloads ? 'Export everything' : 'Export hondalog.db'}</Button>
           <Button disabled={!props.store} onClick={() => dbInput.current?.click()}>Import a hondalog.db…</Button>
           <input ref={dbInput} type="file" hidden accept=".db,.sqlite" aria-label="database to import" onChange={(e) => { void importDb(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
+        {exporting && <ProgressBlock stage="Making the file" pct={exporting.total ? (100 * exporting.done) / exporting.total : 0} detail={exporting.total ? `${exporting.done} of ${exporting.total} drives` : undefined} />}
         {!props.store && <Note>The drive store is not connected in this build.</Note>}
       </Card>
       <StorageCard storage={props.storage} confirm={props.confirm} />

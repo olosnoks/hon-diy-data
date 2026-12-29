@@ -173,6 +173,19 @@ export class DayArchive {
     return moved;
   }
 
+  /** The day files that hold any of these names (null: all of them), oldest first. */
+  filesOf(names: Set<string> | null): string[] {
+    return [...this.days].filter(([, s]) => !names || s.entries.some((e) => names.has(e.name)))
+      .sort(([a], [b]) => a.localeCompare(b)).map(([, s]) => s.file);
+  }
+
+  /** Run ``fn`` while no day file is read or written here (the app reads the files themselves). */
+  hold<T>(fn: () => Promise<T>): Promise<T> {
+    const p = this.queue.then(fn, fn);
+    this.queue = p.catch(() => undefined);
+    return p;
+  }
+
   /** Copy every day file into ``out`` (an export of everything). Returns the drives copied. */
   async copyAllInto(out: HondalogDb): Promise<number> {
     let n = 0;

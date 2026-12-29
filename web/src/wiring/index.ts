@@ -18,8 +18,10 @@ import { registerBytesDeps } from '../ui/bytes/deps';
 import type { MemLink } from '../ui/bytes/model/scanner';
 import { harshKindAt, migrateLocalNotes } from '../ui/events/notes';
 import { drivesChanged, useDriveSource } from '../ui/replay/source';
+import { getPacker } from '../platform/nativepack';
 import { getFileSharer } from '../platform/nativeshare';
-import { DriveSender } from './sent';
+import { DriveSender, namesSince } from './sent';
+import { dayKey } from '../core/store/archive';
 import { registerSetupDeps, type ConnectionControl } from '../ui/setup/deps';
 import { registerCydConnect } from '../ui/shell/actions';
 import { alarmSourceFromEngine } from '../ui/setup/AlarmsTab';
@@ -47,6 +49,9 @@ export function memLinkOf(app: AppController): MemLink {
   };
 }
 
+/** Makes one database file of many drives off the page (the Android app only). */
+const packer = getPacker();
+
 /** Setup's drive store: an import tells Replay and Events. */
 function storeForSetup(app: AppController): DriveStore {
   const s = app.store!;
@@ -56,6 +61,15 @@ function storeForSetup(app: AppController): DriveStore {
     deleteDrive: async (n, o) => { await s.deleteDrive(n, o); drivesChanged(); },
     importDb: async (f) => { const n = await s.importDb(f); drivesChanged(); return n; },
     exportDb: () => s.exportDb(),
+    ...(packer ? {
+      exportToDownloads: async (range, onProgress) => {
+        const names = range === 'all' ? null : namesSince(s.finishedDrives(), range, Date.now() / 1000);
+        if (names && !names.length) throw new Error(range === 'today' ? 'no finished drives today' : 'no finished drives in the last 7 days');
+        const name = range === 'all' ? 'hondalog.db' : `hondalog-${range}-${dayKey(Date.now() / 1000)}.db`;
+        const r = await s.withFiles(names, (files) => packer({ files, names, to: 'download', name }, onProgress));
+        return { where: r.result, bytes: r.bytes };
+      },
+    } : {}),
   };
 }
 
@@ -64,9 +78,9 @@ let sender: DriveSender | null = null;
 
 async function startSender(app: AppController): Promise<void> {
   const sharer = getFileSharer();
-  if (!sharer || !app.store) return;
+  if (!sharer || !packer || !app.store) return;
   sender = new DriveSender({
-    files: getFileStore(), store: app.store, sharer,
+    files: getFileStore(), store: app.store, sharer, packer,
     publish: (v) => useSession.getState().setDriveSend(v),
   });
   await sender.start();

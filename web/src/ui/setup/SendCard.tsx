@@ -4,7 +4,7 @@
  * its own sign-in. Shows how many drives have not gone yet.
  */
 import { useSession } from '../../core/session';
-import { Button, Card, mono, Note, useTheme } from '../bytes/controls';
+import { Button, Card, mono, Note, ProgressBlock, useTheme } from '../bytes/controls';
 import type { Confirm } from './cyd/CydTab';
 import type { DriveSendControl } from './deps';
 
@@ -34,6 +34,7 @@ export function SendCard(props: { control: DriveSendControl; confirm: Confirm })
         <Button disabled={v.busy || !v.unsent} testId="send-mark"
           onClick={() => { if (props.confirm(`Count ${drives(v.unsent)} as sent without sending them? For drives you already copied another way.`)) void c.markAll(); }}>Mark all as sent</Button>
       </div>
+      {v.busy && <ProgressBlock stage={v.progress?.stage === 'zip' ? 'Compressing' : 'Making the file'} pct={v.progress?.total ? (100 * v.progress.done) / v.progress.total : 0} detail={v.progress?.total && !v.progress.stage ? `${v.progress.done} of ${v.progress.total} drives` : undefined} />}
       {v.pending && !v.busy && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 }} data-testid="send-pending">
           <span>{drives(v.pending.drives)} offered to Drive at {when(v.pending.atMs)}. Drive has not picked the file up yet, so they still count as not sent.</span>
@@ -47,8 +48,8 @@ export function SendCard(props: { control: DriveSendControl; confirm: Confirm })
         </div>
       )}
       {v.error && <Note style={{ color: t.alarm }}>{v.error}</Note>}
-      <Note>Tap Save on Drive&apos;s screen. The upload needs internet, which the radio does not have while CarPlay is on: Drive should finish it on Wi-Fi.
-        The drives stay on the radio either way. Best done parked: with many drives, live data can hesitate while the file is made.</Note>
+      <Note>Sent as a .zip, about a third of the size: unzip it to open the database. Tap Save on Drive&apos;s screen. The upload needs internet, which the radio does not have while CarPlay is on: Drive should finish it on Wi-Fi.
+        The drives stay on the radio either way.</Note>
     </Card>
   );
 }

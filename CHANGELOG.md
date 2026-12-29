@@ -9,6 +9,20 @@ against the simulators and the host builds of the firmware cores.
 
 ## Unreleased
 
+### Version 0.2.7
+
+- **Android: Export and Send to Drive no longer freeze the app.** The page copied every row of every drive through
+  JavaScript on the thread that draws the screen and polls the ECU, then passed the whole file to Android as text. Now
+  Android's own SQLite copies file to file on a background thread (`DrivePack.java`, `PackBridge.java`); the screen shows
+  how many drives are done, and recording goes on.
+- **Send to Drive uploads about a third of the bytes**: the database goes as a .zip, compressed on several cores
+  (`FastZip.java`). Unzip it to open the database.
+- **Export today / Export last 7 days** next to Export everything: only those days are read and written.
+- An export goes straight to Download/hondalog and says where; a full or damaged storage gives a message, and a damaged
+  file is never deleted.
+- Checked on a PC against the old export: the same rows, views and tables for 65 drives, and for black box chunks,
+  repeated names and drives left in two files. Not run on Android yet.
+
 ### Version 0.2.6
 
 - **Android: Send to Google Drive** (F8 Setup → Files). **Send new** puts the drives that have not gone yet into one

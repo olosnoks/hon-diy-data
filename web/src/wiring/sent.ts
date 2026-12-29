@@ -10,10 +10,11 @@
  * be undone.
  */
 import type { DriveSendView } from '../core/session';
+import { startOfDay } from '../core/store/archive';
 import type { FileStore } from '../core/store/filestore';
 import type { DriveEntry } from '../core/store/library';
 import type { FileSharer, ShareEvent } from '../platform/nativeshare';
-import { yieldToPage } from '../platform/native';
+import type { Packer, PackProgress } from '../platform/nativepack';
 
 export const SENT_FILE = 'sent.json';
 
@@ -29,13 +30,14 @@ interface SentFile {
 /** What the sender needs of the drive store. */
 export interface SendStore {
   finishedDrives(): DriveEntry[];
-  exportDrives(names: Iterable<string>, pause?: () => Promise<void>): Promise<Uint8Array>;
+  withFiles<T>(names: Iterable<string> | null, fn: (files: string[]) => Promise<T>): Promise<T>;
 }
 
 export interface SenderOptions {
   files: FileStore;
   store: SendStore;
   sharer: FileSharer;
+  packer: Packer;
   publish: (v: DriveSendView) => void;
   /** Date.now() */
   now?: () => number;
@@ -46,16 +48,24 @@ export function driveKey(e: { name: string; startedUnix: number }): string {
   return `${e.name}@${Math.round(e.startedUnix)}`;
 }
 
-/** "skondata-new-2026-12-22-0203.db" */
+/** Drives that started today, or in the last 7 calendar days. */
+export function namesSince(drives: DriveEntry[], range: 'today' | 'week', nowUnix: number): string[] {
+  const from = new Date(startOfDay(nowUnix) * 1000);
+  if (range === 'week') from.setDate(from.getDate() - 6);
+  return drives.filter((e) => e.startedUnix >= from.getTime() / 1000).map((e) => e.name);
+}
+
+/** "skondata-new-2026-12-22-0203.zip" */
 export function sendName(which: 'new' | 'all', ms: number): string {
   const d = new Date(ms);
   const p = (n: number) => String(n).padStart(2, '0');
-  return `skondata-${which}-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.db`;
+  return `skondata-${which}-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.zip`;
 }
 
 export class DriveSender {
   private data: SentFile = { version: 1, sent: [], pending: null, last: null };
   private busy = false;
+  private progress: PackProgress | null = null;
   private error = '';
 
   constructor(private readonly o: SenderOptions) {}
@@ -83,6 +93,7 @@ export class DriveSender {
       unsent: drives.filter((e) => !sent.has(driveKey(e))).length,
       total: drives.length,
       busy: this.busy,
+      progress: this.progress,
       pending: pending ? { drives: pending.keys.length, atMs: pending.atMs } : null,
       last: last ? { drives: last.keys.length, atMs: last.atMs } : null,
       error: this.error,
@@ -98,18 +109,22 @@ export class DriveSender {
     this.error = '';
     this.refresh();
     try {
-      const bytes = await this.o.store.exportDrives(drives.map((e) => e.name), yieldToPage);
       const atMs = this.now();
-      await this.o.sharer.send(sendName(which, atMs), bytes, async (token) => {
-        this.data.pending = { token, keys: drives.map(driveKey), atMs };
-        await this.save();
-      });
+      const names = drives.map((e) => e.name);
+      const { result: token } = await this.o.store.withFiles(names, (files) => this.o.packer(
+        { files, names, to: 'share', name: sendName(which, atMs) },
+        (p) => { this.progress = p; this.refresh(); },
+      ));
+      this.data.pending = { token, keys: drives.map(driveKey), atMs };
+      await this.save();
+      this.o.sharer.open(token);
     } catch (e) {
       this.data.pending = null;
       this.error = `Not sent: ${(e as Error).message}`;
       await this.save().catch(() => undefined);
     } finally {
       this.busy = false;
+      this.progress = null;
       this.refresh();
     }
   }

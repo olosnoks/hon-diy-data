@@ -118,6 +118,8 @@ export interface DriveSendView {
   total: number;
   /** The file is being made. */
   busy: boolean;
+  /** Drives copied into it so far. */
+  progress: { done: number; total: number; stage?: 'zip' } | null;
   /** Offered to Drive, not picked up yet. */
   pending: { drives: number; atMs: number } | null;
   /** The newest send Drive picked up. */
