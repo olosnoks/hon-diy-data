@@ -25,13 +25,14 @@ import type { CydClient } from './cyd/client';
 import { CydTab, type Confirm } from './cyd/CydTab';
 import { useCable, type Protocol } from './settings';
 import { registeredSetupDeps, setupDepsVersion, subscribeSetupDeps, type ConnectionControl, type DriveSendControl, type PlatformFacts, type SetupDeps, type StorageControl } from './deps';
+import { MapTab } from './MapTab';
 import { SendCard } from './SendCard';
 import { StorageCard } from './StorageCard';
 import pkg from '../../../package.json';
 
-export type SetupTab = 'alarms' | 'cyd' | 'units' | 'cable' | 'files' | 'theme' | 'downloads' | 'about';
+export type SetupTab = 'alarms' | 'cyd' | 'units' | 'cable' | 'files' | 'map' | 'theme' | 'downloads' | 'about';
 export const TABS: readonly (readonly [SetupTab, string])[] = [
-  ['alarms', 'Alarms'], ['cyd', 'CYD black box'], ['units', 'Units'], ['cable', 'Cable'], ['files', 'Files'], ['theme', 'Theme'], ['downloads', 'Downloads'], ['about', 'About'],
+  ['alarms', 'Alarms'], ['cyd', 'CYD black box'], ['units', 'Units'], ['cable', 'Cable'], ['files', 'Files'], ['map', 'Map'], ['theme', 'Theme'], ['downloads', 'Downloads'], ['about', 'About'],
 ];
 
 /** The tabs shown: the Android app on the car radio does the CYD's job itself (ECU, GPS, logging, stall
@@ -339,6 +340,7 @@ export default function SetupScreen(props: SetupScreenProps) {
           {tab === 'units' && <UnitsTab />}
           {tab === 'cable' && <CableTab picker={deps.picker} notes={platform.notes} connection={deps.connection} />}
           {tab === 'files' && <FilesTab store={deps.store} storage={deps.storage} driveSend={deps.driveSend} mapText={mapText} saveMap={saveMap} confirm={deps.confirm} />}
+          {tab === 'map' && <MapTab confirm={deps.confirm} />}
           {tab === 'theme' && <ThemeTab />}
           {tab === 'downloads' && <DownloadsTab running={nativeAppVersion() ?? deps.versions.app ?? pkg.version} />}
           {tab === 'about' && <AboutTab versions={deps.versions} platform={platform} mapText={mapText} />}

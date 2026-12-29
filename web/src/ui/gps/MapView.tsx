@@ -9,6 +9,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Theme } from '../theme';
 import { FONTS } from '../theme';
+import { useMaps } from '../../platform/nativemaps';
 import { createOfflineTileLayer } from './TileLayer';
 import { OSM_COPYRIGHT_URL, type TileFetcher } from './tiles';
 import { binColours, bins, rgbHex } from './geo/ramps';
@@ -70,6 +71,8 @@ export function colourRuns(track: Track, values: ArrayLike<number> | null | unde
 
 export default function MapView(props: MapViewProps) {
   const { theme, fetcher, attribution, track, values, lo = 0, hi = 1, diverging = false, pins, cursor, fitKey } = props;
+  const offline = useMaps((s) => Object.keys(s.installed).length > 0);
+  const packVersion = useMaps((s) => s.version);
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const trackLayer = useRef<L.LayerGroup | null>(null);
@@ -131,13 +134,20 @@ export default function MapView(props: MapViewProps) {
   // tiles
   useEffect(() => {
     const m = map.current;
-    if (!m || !fetcher) return;
+    if (!m) return;
+    if (offline) {
+      // the state files on the radio: no internet needed
+      let off: (() => void) | null = null, gone = false;
+      import('../map/leaflet').then((x) => { if (!gone) off = x.addOfflineMap(m, theme); }).catch((e: unknown) => console.error('offline map', e));
+      return () => { gone = true; off?.(); };
+    }
+    if (!fetcher) return;
     const layer = createOfflineTileLayer(fetcher, {
       attribution: attribution ? `<a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener noreferrer">${attribution}</a>` : '',
     });
     layer.addTo(m);
     return () => { layer.remove(); };
-  }, [fetcher, attribution]);
+  }, [fetcher, attribution, offline, packVersion, theme]);
 
   // the track
   useEffect(() => {

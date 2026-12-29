@@ -153,6 +153,14 @@ browser's downloads.)
   radio and signed in. The upload needs internet, which the radio does not have
   while CarPlay is on. A drive counts as sent once Drive has read the file;
   check Drive itself to see that the upload finished.
+- **Offline maps (0.3.0 and newer):** **F8 Setup → Map**, then **Download** next to
+  each state you drive in. Do it on Wi-Fi with CarPlay off; after that the map
+  needs no internet. Most states are 50 to 500 MB. A download that is cut off
+  goes on from where it stopped when you tap Download again. **Delete** frees the space.
+- **Map view (0.3.0 and newer):** F2 Drive → **Map view** fills the screen with the
+  map and puts the readings over it. **−** and **+** zoom, **3D** switches to a flat
+  map with north up, **Gauges** goes back to the gauges. The app opens on
+  the one you used last. The trail behind the car is coloured by rpm.
 - Exporting for the laptop: **F8 Setup → Files → Export hondalog.db** saves to
   **Download/hondalog/** on the radio. The export holds every drive, the day
   files' too, in one `hondalog.db`. Copy it onto a USB stick with the File

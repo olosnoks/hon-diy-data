@@ -47,8 +47,12 @@ final class AssetServer {
     }
 
     private final AssetManager assets;
+    private final MapBridge maps;
 
-    AssetServer(AssetManager assets) { this.assets = assets; }
+    AssetServer(AssetManager assets, MapBridge maps) {
+        this.assets = assets;
+        this.maps = maps;
+    }
 
     static boolean isApp(Uri u) {
         return u != null && "https".equals(u.getScheme()) && HOST.equals(u.getHost());
@@ -60,6 +64,7 @@ final class AssetServer {
         try {
             if (path.equals(SHIM_PATH)) return response("text/javascript", open("hondalog-android.js"));
             if (path.equals("/index.html")) return index();
+            if (path.startsWith("/__maps/")) return map(u, path.substring(8));
             if (path.contains("..")) return notFound();
             InputStream in = tryOpen("www" + path);
             if (in == null) {
@@ -71,6 +76,16 @@ final class AssetServer {
             String mime = MIME.get(ext);
             return response(mime == null ? "application/octet-stream" : mime, in);
         } catch (IOException e) {
+            return notFound();
+        }
+    }
+
+    /** A piece of an offline map file (MapBridge): /__maps/ID?o=offset&n=length. */
+    private WebResourceResponse map(Uri u, String id) throws IOException {
+        try {
+            return response("application/octet-stream", new ByteArrayInputStream(
+                    maps.piece(id, Long.parseLong(u.getQueryParameter("o")), Integer.parseInt(u.getQueryParameter("n")))));
+        } catch (NumberFormatException e) {
             return notFound();
         }
     }

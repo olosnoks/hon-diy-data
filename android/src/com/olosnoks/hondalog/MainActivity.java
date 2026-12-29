@@ -90,12 +90,13 @@ public final class MainActivity extends Activity implements Bridge.Host {
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         Compat.keepRendererImportant(web);
+        final MapBridge maps = new MapBridge(this, js);
         PackBridge pack = new PackBridge(files, js, new PackBridge.Toast() {
             @Override public void show(String text) { toast(text); }
         });
-        web.addJavascriptInterface(new Bridge(files, usb, gps, update, pack, ShareProvider.dir(this), this), "HondalogAndroid");
+        web.addJavascriptInterface(new Bridge(files, usb, gps, update, maps, pack, ShareProvider.dir(this), this), "HondalogAndroid");
 
-        final AssetServer server = new AssetServer(getAssets());
+        final AssetServer server = new AssetServer(getAssets(), maps);
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 return AssetServer.isApp(r.getUrl()) ? server.serve(r.getUrl()) : null;

@@ -9,6 +9,20 @@ against the simulators and the host builds of the firmware cores.
 
 ## Unreleased
 
+### Version 0.3.0
+
+- **Offline maps, one file per US state** (F8 Setup → Map): a list of all 50 states with their sizes, each with a
+  Download button. The files are on this repo's Releases page (`maps-2026.12`; vector tiles down to street level). A
+  download that is cut off goes on from where it stopped, and is checked before it is used. After that the map needs no
+  internet, so it works while CarPlay is on. F6 GPS and Replay use the same files.
+- **A second Drive screen, "Map view"**: the map fills the screen, tilted and turned to where the car is heading, with
+  the readings over it: tach arc, speed, gear, coolant, volts, intake, MAP, trim, AFR, timing, throttle, trouble codes,
+  alarms and MARK. The road behind the car is coloured by rpm. **Gauges** goes back; the app remembers which one you
+  used last.
+- The map draws less often when the radio is slow, because reading the ECU comes first.
+- Checked in Chrome on a PC with the simulator and real map data; the download code was run on a PC against the real
+  release. Not run on the radio yet.
+
 ### Version 0.2.7
 
 - **Android: Export and Send to Drive no longer freeze the app.** The page copied every row of every drive through

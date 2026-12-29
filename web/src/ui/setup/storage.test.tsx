@@ -71,6 +71,6 @@ describe('Setup tabs in the Android app', () => {
     expect(tabsFor(false, false).map(([k]) => k)).toContain('cyd');
     expect(tabsFor(true, false).map(([k]) => k)).not.toContain('cyd');
     expect(tabsFor(true, true).map(([k]) => k)).toContain('cyd');
-    expect(tabsFor(true, false).map(([k]) => k)).toEqual(['alarms', 'units', 'cable', 'files', 'theme', 'downloads', 'about']);
+    expect(tabsFor(true, false).map(([k]) => k)).toEqual(['alarms', 'units', 'cable', 'files', 'map', 'theme', 'downloads', 'about']);
   });
 });

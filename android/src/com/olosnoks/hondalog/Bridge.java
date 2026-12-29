@@ -22,15 +22,17 @@ final class Bridge {
     private final UsbBridge usb;
     private final GpsBridge gps;
     private final UpdateBridge update;
+    private final MapBridge maps;
     private final PackBridge pack;
     private final java.io.File shareDir;
     private final Host host;
 
-    Bridge(FileBridge files, UsbBridge usb, GpsBridge gps, UpdateBridge update, PackBridge pack, java.io.File shareDir, Host host) {
+    Bridge(FileBridge files, UsbBridge usb, GpsBridge gps, UpdateBridge update, MapBridge maps, PackBridge pack, java.io.File shareDir, Host host) {
         this.files = files;
         this.usb = usb;
         this.gps = gps;
         this.update = update;
+        this.maps = maps;
         this.pack = pack;
         this.shareDir = shareDir;
         this.host = host;
@@ -129,6 +131,20 @@ final class Bridge {
 
     /** "taken" once the other app has read the whole file, else "". */
     @JavascriptInterface public String shareState(String token) { return host.shareTaken(token) ? "taken" : ""; }
+
+    // ---- offline maps (progress comes back through window.__hondalogMaps) ----
+
+    @JavascriptInterface public String mapList() { return maps.list(); }
+
+    @JavascriptInterface public String mapDownload(String id, String url, String bytes, String sha256) {
+        try { maps.download(id, url, Long.parseLong(bytes), sha256); return ""; } catch (Exception e) { return err(e); }
+    }
+
+    @JavascriptInterface public void mapCancel() { maps.cancel(); }
+
+    @JavascriptInterface public String mapRemove(String id) {
+        try { maps.remove(id); return ""; } catch (Exception e) { return err(e); }
+    }
 
     // ---- storage ----
 
