@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// GitHub Pages serves the site under /hon-diy-data/; Tauri loads it from the
+// GitHub Pages serves the site at the root of skondata.olosnoks.com; Tauri loads it from the
 // app bundle at /. HONDALOG_BASE picks: scripts/release sets it per target.
 const base = process.env.HONDALOG_BASE ?? '/';
 

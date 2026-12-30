@@ -5,8 +5,9 @@ $ErrorActionPreference = "Stop"
 
 $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $script:WebDir = Join-Path $script:RepoRoot "web"
-$script:PagesUrl = "https://olosnoks.github.io/hon-diy-data/"
-$script:PagesBase = "/hon-diy-data/"
+$script:PagesUrl = "https://skondata.olosnoks.com/"
+$script:PagesBase = "/"
+$script:PagesDomain = "skondata.olosnoks.com"   # custom domain: written to gh-pages as CNAME on every deploy
 $script:GitHubRepo = "olosnoks/hon-diy-data"
 
 function Write-Step([string]$Text) {

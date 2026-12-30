@@ -3,10 +3,12 @@
   Build the hondalog web app for GitHub Pages and publish it to the gh-pages branch.
 
 .DESCRIPTION
-  1. Builds web/ with HONDALOG_BASE=/hon-diy-data/ (vite.config.ts reads it).
+  1. Builds web/ with HONDALOG_BASE=/ (vite.config.ts reads it): the site is
+     served at the root of the custom domain (PagesDomain in common.ps1).
   2. Checks out the gh-pages branch in a temporary git worktree (an orphan
      branch on the first run), replaces its contents with web/dist, adds
-     .nojekyll and 404.html (a copy of index.html, the SPA fallback).
+     .nojekyll, CNAME (the custom domain; without it GitHub drops the domain)
+     and 404.html (a copy of index.html, the SPA fallback).
   3. Commits and pushes gh-pages. No GitHub Actions: Pages serves the branch.
 
   -DryRun does everything except the push: the commit stays on the local
@@ -66,8 +68,8 @@ if ($SkipBuild) {
     $Dist = Invoke-WebBuild -Base $PagesBase -SkipTypecheck:$SkipTypecheck
 }
 $index = Get-Content (Join-Path $Dist "index.html") -Raw
-if ($index -notmatch [regex]::Escape($PagesBase)) {
-    Fail "web/dist/index.html does not reference ${PagesBase}: it was built for another base (drop -SkipBuild)"
+if ($index -notmatch [regex]::Escape("src=`"${PagesBase}assets/")) {
+    Fail "web/dist/index.html does not load ${PagesBase}assets/: it was built for another base (drop -SkipBuild)"
 }
 Write-Ok "web/dist ready ($((Get-ChildItem $Dist -Recurse -File | Measure-Object).Count) files)"
 
@@ -124,6 +126,7 @@ try {
     }
     Copy-Item (Join-Path $Tmp "index.html") (Join-Path $Tmp "404.html") -Force   # SPA fallback
     [System.IO.File]::WriteAllText((Join-Path $Tmp ".nojekyll"), "")
+    [System.IO.File]::WriteAllText((Join-Path $Tmp "CNAME"), "$PagesDomain`n")
     $readme = "hondalog web app, built from $Rev by scripts/release/deploy-pages.ps1.`nGenerated: do not edit this branch by hand. Site: $PagesUrl`n"
     [System.IO.File]::WriteAllText((Join-Path $Tmp "README.md"), $readme)
 

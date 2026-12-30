@@ -6,7 +6,7 @@ serves the `gh-pages` branch and releases are made with the `gh` CLI.
 
 | Script | What it does |
 |---|---|
-| `deploy-pages.ps1` | (`-Apk <signed apk>` also hosts it on the site as `hondalog-android.apk`; without it the hosted one stays) builds `web/` with `HONDALOG_BASE=/hon-diy-data/`, puts it on the `gh-pages` branch (temporary git worktree, `.nojekyll`, `404.html` SPA fallback), commits and pushes. `-DryRun` commits locally only. `-ConfigurePages` is the one-time Pages setup. |
+| `deploy-pages.ps1` | (`-Apk <signed apk>` also hosts it on the site as `hondalog-android.apk`; without it the hosted one stays) builds `web/` with `HONDALOG_BASE=/`, puts it on the `gh-pages` branch (temporary git worktree, `.nojekyll`, `404.html` SPA fallback), commits and pushes. `-DryRun` commits locally only. `-ConfigurePages` is the one-time Pages setup. |
 | `build-all.ps1` | builds every artifact into `release/<version>/` with `SHA256SUMS` (see the table below). `-Only`, `-Skip`, `-KeepGoing`, `-CheckOnly`. |
 | `publish-release.ps1` | tags `v<version>`, pushes the tag, `gh release create` with the notes and every file in `release/<version>/`. `-Draft`, `-Prerelease`, `-WhatIf`. Refuses on a dirty tree or an existing tag/release. |
 | `make-release-notes.ps1` | `release-notes-template.md` + `git log` since the last tag (publish-release calls it; run it alone to preview). |
@@ -56,7 +56,7 @@ image unless you pass `-StrictTests`.
    ```
 
    The equivalent by hand: repo Settings > Pages > Source "Deploy from a branch", branch `gh-pages`, folder `/ (root)`.
-   Site: https://olosnoks.github.io/hon-diy-data/
+   Site: https://skondata.olosnoks.com/
 4. **Android signing key** (kept outside the repo, password never stored):
 
    ```powershell
@@ -109,7 +109,7 @@ image unless you pass `-StrictTests`.
 5. Smoke test: unzip the Windows build and start `hondalog.exe`; flash `hondalog-handheld-<v>.bin`
    (`FLASH-handheld.txt`); install the APK on the phone.
 6. Deploy the web app: `scripts\release\deploy-pages.ps1 -DryRun`, look at `git log gh-pages --stat -1`,
-   then `scripts\release\deploy-pages.ps1`. Open https://olosnoks.github.io/hon-diy-data/.
+   then `scripts\release\deploy-pages.ps1`. Open https://skondata.olosnoks.com/.
    (The TWA APK loads this site, so deploy before handing out a new APK.)
 7. Preview the release: `scripts\release\publish-release.ps1 -WhatIf` (checks, notes, plan; changes nothing).
 8. Publish: `scripts\release\publish-release.ps1 -Draft`, read the draft on GitHub, publish it there.

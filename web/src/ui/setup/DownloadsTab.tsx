@@ -17,7 +17,7 @@ import { mono, Note, useTheme } from '../bytes/controls';
 export const REPO = 'olosnoks/hon-diy-data';
 export const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
 /** The newest Android APK, also hosted next to the web app (scripts/release/deploy-pages.ps1 -Apk). */
-export const SITE_APK = 'https://olosnoks.github.io/hon-diy-data/hondalog-android.apk';
+export const SITE_APK = 'https://skondata.olosnoks.com/hondalog-android.apk';
 const API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
 const CACHE_KEY = 'hondalog.latestRelease';
 

@@ -11,7 +11,7 @@ export interface MapPack { id: string; name: string; bytes: number; sha256: stri
 export interface MapCatalog { release: string; packs: MapPack[] }
 
 const RELEASES = 'https://github.com/olosnoks/hon-diy-data/releases/download/';
-const SITE_CATALOG = 'https://olosnoks.github.io/hon-diy-data/maps.json';
+const SITE_CATALOG = 'https://skondata.olosnoks.com/maps.json';
 
 interface MapsBridge {
   mapList(): string;
