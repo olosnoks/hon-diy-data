@@ -15,5 +15,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    // The golden files from the Python exporter carry local times written in US Central time: the tests
+    // read them in that zone wherever they run (a GitHub runner is on UTC).
+    env: { TZ: 'America/Chicago' },
   },
 });
