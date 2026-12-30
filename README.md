@@ -1,4 +1,5 @@
 # hondalog (SkonData)
+\nLive site: https://skondata.olosnoks.com
 
 A home-made Hondata for a 2000 Honda Civic EX (D16Y8, OBD2B, stock P2P ECU).
 It reads the ECU over the K-line with a cheap KKL USB cable, shows every
@@ -16,8 +17,8 @@ writes to the stock ECU.
 
 | For | What | Where |
 |---|---|---|
-| The car's Android radio, or a phone | `hondalog-<version>-android.apk` | [newest APK](https://olosnoks.github.io/hon-diy-data/hondalog-android.apk) |
-| A browser (Chrome or Edge, no install) | the web app | [olosnoks.github.io/hon-diy-data](https://olosnoks.github.io/hon-diy-data/) |
+| The car's Android radio, or a phone | `hondalog-<version>-android.apk` | [newest APK](https://skondata.olosnoks.com/hondalog-android.apk) |
+| A browser (Chrome or Edge, no install) | the web app | [skondata.olosnoks.com](https://skondata.olosnoks.com/) |
 | Windows | `hondalog-<version>-windows-x64.zip` | [latest release](https://github.com/olosnoks/hon-diy-data/releases/latest) |
 | Linux (x64) | `hondalog-<version>-linux-x64.tar.gz` | [latest release](https://github.com/olosnoks/hon-diy-data/releases/latest) |
 | The handheld (CYD) | `hondalog-handheld-<version>.bin` | [latest release](https://github.com/olosnoks/hon-diy-data/releases/latest) |
@@ -137,7 +138,7 @@ browser and a phone)
 the OBD2 socket, and turn the key to ON. The app opens, connects and starts
 recording.
 
-**In a browser.** Open [the web app](https://olosnoks.github.io/hon-diy-data/)
+**In a browser.** Open [the web app](https://skondata.olosnoks.com/)
 in Chrome or Edge, plug in the cable, and pick it in F8 Setup → Cable.
 
 **On Debian 13 (trixie), from source:**
