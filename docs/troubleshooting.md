@@ -73,10 +73,10 @@ be repeated after every reboot.
 
 ### lsusb shows 1a86:7523 (CH340) instead of FTDI
 
-Some "KKL" cables use a CH340. Honda reads at 9600 baud work the same: pick
-its `/dev/ttyUSB0` in the ECU chip menu. Standard OBD2 (ISO 9141-2) needs
-10400 baud, which most CH340 cables get wrong. If that matters, buy the FTDI
-cable ([Hardware](hardware.md#what-to-buy)).
+Some "KKL" cables use a CH340. Pick its `/dev/ttyUSB0` in the ECU chip menu
+and try it. The stock P2P answers both the Honda reads and standard OBD2
+(ISO 9141-2) at 10400 baud, which most CH340 cables get wrong. If nothing
+answers, buy the FTDI cable ([Hardware](hardware.md#what-to-buy)).
 
 `1a86:7523` is also what the CYD handheld's USB-C socket looks like. If the
 CYD is plugged in, that is probably what you are seeing.

@@ -181,7 +181,7 @@ The [user guide](user-guide.md) has the rest.
 hondalog --port sim: --connect
 ```
 
-`sim:` is a simulated ECU inside the app, paced at true 9600 baud. Unlike
+`sim:` is a simulated ECU inside the app, paced like the car's P2P: 10400 baud, after the wake-up bytes. Unlike
 the demo this runs everything that runs in the car: the poller thread, the
 protocol code, the address map, math channels, alarms, and the recorder.
 A simulated black box is attached beside it. **This does record**: a drive

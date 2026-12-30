@@ -95,9 +95,10 @@ On the single-wire K-line every byte sent comes straight back. hondalog
 uses it to tell a dead cable (no echo) from a quiet ECU (echo only).
 
 **Honda diagnostic protocol**
-The read that hondalog uses: `20 05 addr len cksum` at 9600 baud, 8N1,
-answered by `00 len+3 data cksum`. It reads ECU RAM directly. Whether a P2P
-answers it on OBD2 pin 7 is **[unverified]**.
+The read that hondalog uses: `20 05 addr len cksum`, 8N1,
+answered by `00 len+3 data cksum`. It reads ECU RAM directly. The stock P2P
+answers it on OBD2 pin 7 at 10400 baud, and only after the wake-up bytes
+(confirmed on the car, 2026-11-25); kerpz's P2T uses 9600 baud.
 
 **ISO 9141-2**
 The standard OBD2 protocol on the K-line, at 10400 baud, opened with a

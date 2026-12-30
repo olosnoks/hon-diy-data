@@ -303,7 +303,7 @@ commented out in the shipped file, which means "use the default". The keys:
 
 | Key | Default | Is |
 |---|---|---|
-| `baud` | 9600 | |
+| `baud` | 9600 | The shipped map sets 10400, the rate the P2P answers at |
 | `cmd_read` | 0x20 | The read command byte |
 | `reply_header` | 0x00 | First byte of a reply; -1 accepts any |
 | `init_sequence` | 11 bytes | The wake-up bytes; `""` sends none |

@@ -22,13 +22,13 @@ page.
 A "VAG-COM KKL 409.1" cable: a USB-to-serial chip, a K-line level shifter
 and an OBD2 plug in one moulding. It was made for Volkswagens; the Honda
 K-line is electrically the same thing. hondalog talks to it as a plain
-serial port at 9600 baud, 8N1.
+serial port at 10400 baud, 8N1 (the rate the stock P2P answers at).
 
 ### What to buy
 
 | | Buy | Avoid if you can |
 |---|---|---|
-| USB chip | **FTDI FT232RL**, USB id `0403:6001` | CH340 (`1a86:7523`): works for Honda reads, but most get the 10400 baud that OBD2 (ISO 9141-2) needs wrong |
+| USB chip | **FTDI FT232RL**, USB id `0403:6001` | CH340 (`1a86:7523`): most get 10400 baud wrong, and on the stock P2P both the Honda reads and OBD2 (ISO 9141-2) run at 10400 |
 | Listing words | "FTDI", "FT232RL", "409.1 KKL" | "ELM327" (a different device: it cannot do the Honda protocol), anything Bluetooth or Wi-Fi |
 
 About $10 to $15.
@@ -37,7 +37,7 @@ About $10 to $15.
 On Linux it does not matter for Honda reads: the kernel's `ftdi_sio` driver
 treats both the same. Two places where a clone can differ:
 
-- the 10400 baud rate for ISO 9141-2, which some clones miss;
+- the 10400 baud rate (Honda reads on the P2P, and ISO 9141-2), which some clones miss;
 - the latency-timer and break requests the handheld sends over USB host
   (**[unverified]** either way).
 

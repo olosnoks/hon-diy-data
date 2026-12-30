@@ -39,8 +39,8 @@ No. An ELM327 speaks standard OBD2 through its own firmware and cannot send
 the Honda diagnostic reads. Bluetooth and Wi-Fi adapters are ELM327s.
 
 **My cable has a CH340 chip. Is that bad?**
-Honda reads work. Standard OBD2 (ISO 9141-2) needs 10400 baud, which most
-CH340 cables get wrong. See [Troubleshooting](troubleshooting.md#lsusb-shows-1a867523-ch340-instead-of-ftdi).
+It may not work. On the stock P2P both the Honda reads and standard OBD2
+(ISO 9141-2) run at 10400 baud, which most CH340 cables get wrong. See [Troubleshooting](troubleshooting.md#lsusb-shows-1a867523-ch340-instead-of-ftdi).
 
 **Do I need the black box?**
 Only to find out *why* the engine stalls. When power to the ECU drops, the

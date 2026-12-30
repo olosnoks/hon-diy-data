@@ -90,10 +90,11 @@ Collected from the pages that explain each item.
 
 **On the car (Track A)**
 
-- That the P2P answers the Honda read `20 05 addr len cksum` at all, and
-  whether it wants the wake-up bytes.
-- Every address and formula in the shipped address map. It is the kerpz map
-  for a P2T, a different ECU.
+- Confirmed (2026-11-25): the P2P answers the Honda read
+  `20 05 addr len cksum`, at 10400 baud only, and only after the wake-up
+  bytes. Drives have since been recorded on the car.
+- Most of the shipped address map: 41 of its 59 channels are still
+  unverified. It started as the kerpz map for a P2T, a different ECU.
 - The ECU id location, the longest block the ECU answers, its reply time and
   therefore the real polling rate.
 - ISO 9141-2 on this ECU with this cable.
