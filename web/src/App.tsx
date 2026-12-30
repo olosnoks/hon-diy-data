@@ -11,6 +11,7 @@ import { ScreenRouter } from './ui/shell/Router';
 import { Stage } from './ui/shell/Stage';
 import { TopBar } from './ui/shell/TopBar';
 import { useTheme } from './ui/shell/useTheme';
+import { EdgeGlow } from './ui/kit';
 
 export function App() {
   const t = useTheme();
@@ -39,6 +40,7 @@ function Shell() {
         <ScreenRouter />
         <BottomStrip />
         <StallBannerBar />
+        <EdgeGlow />
       </div>
   );
 }
