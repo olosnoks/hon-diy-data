@@ -1,5 +1,6 @@
 # hondalog (SkonData)
-\nLive site: https://skondata.olosnoks.com
+
+Live site: https://skondata.olosnoks.com
 
 A home-made Hondata for a 2000 Honda Civic EX (D16Y8, OBD2B, stock P2P ECU).
 It reads the ECU over the K-line with a cheap KKL USB cable, shows every
