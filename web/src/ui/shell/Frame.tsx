@@ -7,20 +7,26 @@
  *
  * 0.4.0 look (ui/kit): the strip is useChrome().stripH high (26 when compact),
  * a sunk bar under a hairline; the alarm and the warning fill with their
- * colour and end in a slanted cut. The banner sits at useChrome().topH and
- * grows on touch so its two buttons are a full finger high.
+ * colour and end in a slanted cut (a warning after an alarm starts with the
+ * same slant). The banner sits at useChrome().topH and grows on touch so its
+ * two buttons are a full finger high (bannerHeight; the Map view moves its
+ * numbers down by it); the Enter and Esc keycaps show only with a mouse.
  */
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useSession, type ActiveAlarm } from '../../core/session';
-import { TYPE, useChrome } from '../kit';
+import { chromeFor, TYPE, useChrome } from '../kit';
 import { FONTS } from '../theme';
 import { COMPACT_BELOW, useStageSize } from './Stage';
 import { useTheme } from './useTheme';
 
 /** The strip with a mouse (on touch it is useChrome().stripH). */
-export const STRIP_H = 32;
+export const STRIP_H = chromeFor(false).stripH;
 export const STRIP_H_COMPACT = 26;
 export const BANNER_H = 44;
+/** The stall banner's height for a control height `hit` (useChrome().hit): BANNER_H with a mouse, taller on touch. */
+export function bannerHeight(hit: number): number {
+  return Math.max(BANNER_H, hit + 8);
+}
 export const KEY_HINTS = 'Space mark · F1–F8 screens · F9 theme · Esc acknowledge';
 
 const OCTAGON = 'M7,1 L17,1 L23,7 L23,17 L17,23 L7,23 L1,17 L1,7 Z';
@@ -48,7 +54,7 @@ export function StallBannerBar() {
   const banner = useSession((s) => s.stallBanner);
   if (!banner) return null;
   const hit = ch.hit;
-  const h = Math.max(BANNER_H, hit + 8);
+  const h = bannerHeight(hit);
   const btn: CSSProperties = {
     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, height: hit, minWidth: hit, boxSizing: 'border-box',
     padding: `0 ${ch.touch ? 18 : 12}px`, cursor: 'pointer', flexShrink: 0, touchAction: 'manipulation',
@@ -64,11 +70,11 @@ export function StallBannerBar() {
       <span data-testid="stall-cause" style={{ fontSize: ch.touch ? TYPE.title : TYPE.body, fontWeight: 700, flex: '1 1 0', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{banner.cause}</span>
       <button type="button" onClick={() => useSession.getState().openStallBanner()}
         style={{ ...btn, background: t.panel, color: t.alarm, border: `2px solid ${t.panel}` }}>
-        Open in Replay <Keycap text="Enter" color={t.alarm} />
+        Open in Replay {!ch.touch && <Keycap text="Enter" color={t.alarm} />}
       </button>
       <button type="button" onClick={() => useSession.getState().dismissStallBanner()}
         style={{ ...btn, background: 'transparent', color: t.onAlarm, border: `2px solid ${t.onAlarm}` }}>
-        Dismiss <Keycap text="Esc" color={t.onAlarm} />
+        Dismiss {!ch.touch && <Keycap text="Esc" color={t.onAlarm} />}
       </button>
     </div>
   );
@@ -95,6 +101,8 @@ function useNow(until: number | null): number {
 
 /** The slanted end of a filled piece of the strip (the kit's cut corner, on a bar this low). */
 const SLANT = 'polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%)';
+/** The same, starting with the slant of the piece before it (the warning after the alarm). */
+const SLANT_BOTH = 'polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%)';
 
 /** The bottom strip (desktop AlarmStrip). */
 export function BottomStrip() {
@@ -132,7 +140,7 @@ export function BottomStrip() {
         </span>
       )}
       {warn && (
-        <span data-testid="strip-warn" style={{ ...fill(t.warn, t.onWarn), ...(alarm ? { marginLeft: -10, paddingLeft: 22 } : {}) }}>
+        <span data-testid="strip-warn" style={{ ...fill(t.warn, t.onWarn), ...(alarm ? { marginLeft: -10, paddingLeft: 22, clipPath: SLANT_BOTH } : {}) }}>
           <Shape d={TRIANGLE} color={t.onWarn} size={icon} />
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{warn}</span>
         </span>

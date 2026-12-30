@@ -5,7 +5,9 @@
  * that says what the map shows and the "Hide panels" button float over its
  * top edge; the drive list, colours, cursor figures, track, pins, exports and
  * tile settings float on the right as glass panels that the button hides to
- * see the whole map (shown at start).
+ * see the whole map (shown at start). The track is fitted into the part of
+ * the map that the top row and the panels leave free, and fitted again when
+ * the panels are hidden or shown.
  *
  * Two views:
  * - Drive: the track of the chosen drive, coloured by speed, RPM, MAP, AFR or
@@ -19,7 +21,7 @@
  * what the screen shows). No position ever leaves the device: the only
  * requests are tile URLs, and those can be switched off.
  */
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { LoadedDrive } from '../../core/types';
 import { openInReplay, useSession, type UnitSystem } from '../../core/session';
 import { useTheme } from '../shell/useTheme';
@@ -33,7 +35,7 @@ import { DIV_RAMP, SEQ_RAMP, valueRange } from './geo/ramps';
 import { stallsGeojson, summary, type StallPin } from './geo/stalls';
 import { Track, type Position } from './geo/track';
 import { driveWaypoints, markLabel, type Waypoint } from './geo/waypoints';
-import { NODATA, type MapPin } from './MapView';
+import { NODATA, type FitInset, type MapPin } from './MapView';
 import { pinSvg, PIN_LABEL, type PinKind } from './pins';
 import { saveText, type SaveFn } from './save';
 import { loadMapSettings, saveMapSettings, type MapSettings } from './settings';
@@ -132,6 +134,19 @@ export function GpsView(props: GpsViewProps) {
   /** the floating panels over the map: shown at start, hidden to see the whole map */
   const [panels, setPanels] = useState(true);
   const ch = useChrome();
+  // the screen's width, to know how much of the map the panels on the right cover
+  const root = useRef<HTMLDivElement>(null);
+  const [rootW, setRootW] = useState(0);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const read = () => setRootW(el.clientWidth);
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const track = useMemo(() => Track.fromDrive(drive), [drive]);
   const waypoints = useMemo(() => driveWaypoints(drive), [drive]);
@@ -252,9 +267,14 @@ export function GpsView(props: GpsViewProps) {
   const tight: CSSProperties = { minWidth: 0, padding: '0 6px' };
   /** room for the map's own zoom buttons in the top left corner */
   const leftClear = ch.pad + Math.max(ch.hit, 34) + 12;
+  /** the panels' column: the same width as its CSS clamp, in px */
+  const ASIDE_MIN = 280, ASIDE_MAX = 380, ASIDE_SHARE = 0.28;
+  const asideTop = ch.pad + ch.hit + ch.gap;
+  const coveredRight = panels && rootW > 0 ? Math.round(Math.min(ASIDE_MAX, Math.max(ASIDE_MIN, rootW * ASIDE_SHARE))) + ch.pad + ch.gap : 0;
+  const fitInset = useMemo<FitInset>(() => ({ top: ch.pad + ch.hit, right: coveredRight }), [ch.pad, ch.hit, coveredRight]);
 
   return (
-    <div style={{ position: 'relative', height: '100%', minHeight: 0, overflow: 'hidden', background: INK, color: t.fg, fontFamily: FONTS.sans }}>
+    <div ref={root} style={{ position: 'relative', height: '100%', minHeight: 0, overflow: 'hidden', background: INK, color: t.fg, fontFamily: FONTS.sans }}>
       <section aria-label="GPS map" style={{ position: 'absolute', inset: 0 }}>
         {/* the map under everything; zIndex 0 keeps the map's own layers below the floating panels */}
         <div style={{ position: 'absolute', inset: 0, zIndex: 0 }}>
@@ -262,7 +282,7 @@ export function GpsView(props: GpsViewProps) {
             <Suspense fallback={<Empty t={t} title="Loading the map…" />}>
               <MapView theme={t} fetcher={tiles.fetcher} attribution={tiles.attribution}
                 track={mode === 'drive' ? track : null} values={colouring?.values ?? null} lo={colouring?.lo} hi={colouring?.hi}
-                diverging={colouring?.diverging} pins={mapPins} cursor={mode === 'drive' ? cursor : null} fitKey={fitKey}
+                diverging={colouring?.diverging} pins={mapPins} cursor={mode === 'drive' ? cursor : null} fitKey={fitKey} fitInset={fitInset}
                 onTrackClick={(tt) => setCursorT(tt)} onPinClick={onPin} />
             </Suspense>
           </figure>
@@ -286,8 +306,9 @@ export function GpsView(props: GpsViewProps) {
         </div>
       </section>
 
+      {/* only as tall as its panels (never past the map's foot), so the map under the empty part still takes taps */}
       <aside id="gps-map-panel" aria-label="Map panel"
-        style={{ position: 'absolute', zIndex: 2, top: ch.pad + ch.hit + ch.gap, right: ch.pad, bottom: 28, width: 'clamp(280px, 28%, 380px)', display: panels ? 'flex' : 'none', flexDirection: 'column', gap: ch.gap, overflowY: 'auto', overscrollBehavior: 'contain' }}>
+        style={{ position: 'absolute', zIndex: 2, top: asideTop, right: ch.pad, maxHeight: `calc(100% - ${asideTop + 28}px)`, width: `clamp(${ASIDE_MIN}px, ${ASIDE_SHARE * 100}%, ${ASIDE_MAX}px)`, display: panels ? 'flex' : 'none', flexDirection: 'column', gap: ch.gap, overflowY: 'auto', overscrollBehavior: 'contain' }}>
         {header != null && <Panel t={t} glass style={card} bodyStyle={body}>{header}</Panel>}
         {mode === 'drive' ? <>
           <Panel t={t} glass title="COLOUR" style={card} bodyStyle={body}>
@@ -324,7 +345,7 @@ export function GpsView(props: GpsViewProps) {
                 <Stat t={t} size={figure} label="GPS speed" value={speedText(cursor.speedKmh, units)} />
                 <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
                   <Stat t={t} size={figure} label={cursorValue[0]} value={cursorValue[1]} />
-                  <Meter t={t} frac={cursorValue[2]} height={5} />
+                  <Meter t={t} frac={cursorValue[2]} zero={colouring?.diverging && cid && cid !== 'gps_speed' ? 0.5 : 0} height={5} />
                 </div>
                 <Stat t={t} size={figure} label="Heading" value={Number.isFinite(cursor.heading) ? `${cursor.heading.toFixed(0)}°` : '---'} />
               </div>
@@ -371,7 +392,7 @@ export function GpsView(props: GpsViewProps) {
                   style={{ ...rowStyle(t, { hit: ch.hit, selected: i === selected }), flexShrink: 0, background: i === selected ? 'rgba(255,255,255,0.14)' : i % 2 ? 'rgba(255,255,255,0.05)' : 'transparent' }}>
                   <PinIcon kind={p.kind === 'stall' ? 'stall' : p.kind === 'dropout' ? 'dropout' : 'capture'} t={t} size={ch.touch ? 22 : 18} />
                   <span style={{ ...mono, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
-                  <span style={{ fontSize: TYPE.label, fontWeight: 700, flexShrink: 0 }}>{p.reason || p.kind}</span>
+                  <span style={{ fontSize: TYPE.label, fontWeight: 700, flex: '0 1 auto', minWidth: 0, maxWidth: '45%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.reason || p.kind}</span>
                   <span style={{ ...mono, width: 68, flexShrink: 0, textAlign: 'right' }}>{p.lat != null ? speedText(p.maxSpeed30s, units) : 'no fix'}</span>
                 </button>
               ))}

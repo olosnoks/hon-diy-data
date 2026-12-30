@@ -107,7 +107,9 @@ function ScriptsView(props: VerifyProps) {
         {Object.values(SCRIPTS).map((sc) => (
           <button key={sc.id} type="button" onClick={() => { if (!s || s.state !== 'running') { setScriptId(sc.id); session.current = null; } }}
             aria-pressed={sc.id === scriptId}
-            style={{ ...rowStyle(t, { hit: ch.hit, selected: sc.id === scriptId }), flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: 2, padding: '7px 12px', borderRadius: 0 }}>
+            style={{ ...rowStyle(t, { hit: ch.hit, selected: sc.id === scriptId }), flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: 2, padding: '7px 12px', borderRadius: 0,
+              // chosen: darker than the card, ringed with an inset shadow so the keyboard's focus ring still shows
+              ...(sc.id === scriptId ? { background: t.bg, outline: undefined, outlineOffset: undefined, boxShadow: `inset 0 0 0 2px ${t.accent}` } : {}) }}>
             <span style={{ display: 'block', fontWeight: 800 }}>{sc.title}</span>
             <span style={{ ...mono, display: 'block', fontSize: TYPE.tiny, fontWeight: 600, color: t.fg2 }}>{scriptChannels(sc).join(' ')}</span>
           </button>
@@ -126,13 +128,13 @@ function ScriptsView(props: VerifyProps) {
           </table>
         </div>
       </Card>
-      <Card title={script.title} right={s?.state === 'running' ? <span style={{ ...mono, fontSize: TYPE.title, fontWeight: 800, letterSpacing: '-0.03em' }}>{s.phaseElapsed.toFixed(0)} s</span> : null}>
+      <Card plainTitle title={script.title} right={s?.state === 'running' ? <span style={{ ...mono, fontSize: TYPE.title, fontWeight: 800, letterSpacing: '-0.03em' }}>{s.phaseElapsed.toFixed(0)} s</span> : null}>
         <Note style={{ color: t.fg }}>{script.intro}</Note>
         {!map && <Note style={{ color: t.alarm }}>The address map does not load: fix it on the Address map tab first.</Note>}
         {(!s || s.state === 'ready') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 560 }}>
             {script.references.map((r) => (
-              <label key={r.name} style={{ display: 'grid', gridTemplateColumns: '1fr 120px 50px', gap: 8, alignItems: 'center', fontSize: TYPE.label, fontWeight: 600 }}>
+              <label key={r.name} style={{ display: 'grid', gridTemplateColumns: `1fr ${ch.touch ? 150 : 120}px 50px`, gap: 8, alignItems: 'center', fontSize: TYPE.label, fontWeight: 600 }}>
                 {r.prompt}
                 <TextInput aria-label={r.name} value={refs[r.name] ?? (r.default !== undefined ? String(r.default) : '')}
                   onChange={(v) => setRefs({ ...refs, [r.name]: v })} monospace placeholder="leave empty" />
@@ -147,7 +149,7 @@ function ScriptsView(props: VerifyProps) {
           </div>
         )}
         {s?.state === 'running' && s.phase && (
-          <div style={{ ...panelStyle(t), background: t.bg, padding: '10px 14px 14px', margin: '8px 0' }}>
+          <div style={{ ...panelStyle(t, { cut: false }), background: t.bg, padding: '10px 14px 14px', margin: '8px 0' }}>
             <div style={{ ...mono, fontSize: TYPE.tiny, fontWeight: 700, color: t.fg2 }}>phase {s.phaseIndex + 1} of {script.phases.length}</div>
             <div style={{ fontSize: 24, fontWeight: 800, lineHeight: 1.15 }} data-testid="verify-phase">{s.phase.title}</div>
             <div style={{ fontSize: TYPE.body, fontWeight: 600, margin: '6px 0' }}>{s.phase.instruction}</div>
@@ -168,7 +170,7 @@ function ScriptsView(props: VerifyProps) {
             <h4 style={subHead(t, 10)}>{s.state === 'done' ? 'Result' : 'So far'}</h4>
             {Object.values(verdicts).map((v) => (
               <div key={v.channel} style={{ borderBottom: `1px solid ${t.line}`, padding: '6px 0' }}>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: ch.hit }}>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                   <strong style={{ ...mono, minWidth: 110, fontSize: TYPE.body, fontWeight: 800 }}>{v.channel}</strong><VerdictMark status={v.status} />
                   {s.state === 'done' && v.status !== SKIP && map?.channels.some((c) => c.name === v.channel) && (
                     <span style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>

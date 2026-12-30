@@ -12,7 +12,7 @@
  * "measured + modelled": the acceleration is measured, mass, losses, road
  * load and grade are assumptions.
  */
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { LoadedDrive } from '../../core/types';
 import { useTheme } from '../shell/useTheme';
 import { FONTS, type Theme } from '../theme';
@@ -119,12 +119,17 @@ export function PowerView({ t, drive, focus, header, save = saveText }: PowerVie
   const analysis = useMemo(() => analyseDrive(drive), [drive]);
   const pulls = useMemo(() => analysis?.pulls ?? [], [analysis]);
 
+  const driveName = drive?.info.name ?? null;
+  const pullsOf = useRef<string | null>(null);
   useEffect(() => {
-    setCompare(null);
-    setPicking(false);
-    // a followed drive is read again every few seconds: the pull being looked at stays selected
+    // a followed drive is read again every few seconds: the pull being looked at stays selected, and so does
+    // the comparison (a pick in progress too); another drive starts over
+    const same = pullsOf.current === driveName;
+    pullsOf.current = driveName;
+    setCompare((cur) => (same && cur && pulls.some((p) => p.id === cur) ? cur : null));
+    if (!same) setPicking(false);
     setSelected((cur) => (cur && pulls.some((p) => p.id === cur) ? cur : pulls.find((p) => p.quality === 'full')?.id ?? pulls[0]?.id ?? null));
-  }, [pulls]);
+  }, [pulls, driveName]);
 
   useEffect(() => {
     if (!focus || !pulls.length) return;
@@ -291,10 +296,11 @@ export function PowerView({ t, drive, focus, header, save = saveText }: PowerVie
         <div style={{ ...card(), paddingTop: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <H2 style={head}>INPUTS</H2>
-            {!inputsOpen && <span style={{ flex: '1 1 0', minWidth: 0, fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, color: t.fg2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{draft.massKg} kg · {inputs.tyre}</span>}
             <button type="button" data-testid="power-inputs-toggle" aria-expanded={inputsOpen} aria-controls="power-inputs" onClick={() => setInputsChoice(!inputsOpen)}
               style={{ ...btnStyle(t, { hit: ch.hit }), marginLeft: 'auto', flexShrink: 0 }}>{inputsOpen ? 'Hide ▴' : 'Show ▾'}</button>
           </div>
+          {/* closed: the two inputs that matter most, as they are used (not a half-typed draft), on a line of their own */}
+          {!inputsOpen && <div style={{ fontFamily: FONTS.mono, fontSize: TYPE.label, fontWeight: 700, color: t.fg2, overflowWrap: 'anywhere' }}>{inputs.massKg} kg · {inputs.tyre}</div>}
           {inputsOpen && <div id="power-inputs" style={{ display: 'flex', flexDirection: 'column', gap: ch.touch ? 2 : 4 }}>
             {line('Car + driver', <NumField t={t} hit={ch.hit} label="Car + driver, kg" value={draft.massKg} onChange={(v) => commit('massKg', v)} unit="kg" />)}
             {line('Tyre', <input aria-label="Tyre size" value={draft.tyre} onChange={(e) => commit('tyre', e.target.value)} style={fieldStyle(t, ch.hit, 108)} />)}
@@ -333,8 +339,11 @@ export default function PowerScreen() {
   const focus = useSession((s) => s.powerFocus);
   const ds = useDrive(focus?.drive ?? null);
   const { source } = useDriveSource();
-  // earlier drives: the same list Replay opens from (date, length, stalls, search), every day on file
+  // earlier drives: the same list Replay opens from (date, length, stalls, search), every day on file.
+  // Picking the drive being recorded there keeps following it (it is the "Live" entry by another road).
   const [picking, setPicking] = useState(false);
+  /** The picker does not give focus back: return it to the button that opened it (keys keep working on the laptop). */
+  const refocusOpen = () => setTimeout(() => document.querySelector<HTMLElement>('[data-testid="power-open-drive"]')?.focus(), 0);
   const header = (
     <div style={{ marginBottom: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
       <DriveSelect t={t} drives={ds.drives} value={ds.name} onChange={ds.open} live={ds.live} recording={ds.recording} onLive={ds.follow} />
@@ -348,8 +357,8 @@ export default function PowerScreen() {
     <>
       <PowerView t={t} drive={ds.drive} focus={focus && focus.drive === ds.name ? focus : null} header={header} />
       {picking && (
-        <DrivePicker source={source} theme={t} title="Open a drive in Power" onClose={() => setPicking(false)}
-          onOpen={(name) => { setPicking(false); ds.open(name); }} />
+        <DrivePicker source={source} theme={t} title="Open a drive in Power" onClose={() => { setPicking(false); refocusOpen(); }}
+          onOpen={(name) => { setPicking(false); if (name === ds.recording) ds.follow(); else ds.open(name); }} />
       )}
     </>
   );

@@ -3,6 +3,10 @@
  *  bytes and bits answered. The live session's polling is paused for the
  *  run and always resumed afterwards.
  *
+ *  Start and Stop sit above the step table so they are always on screen;
+ *  the running step's banner is the first line of the right-hand panel
+ *  (filled yellow for a step that stops the engine).
+ *
  *  Look (0.4.0, ui/kit): the step list and the report are panels; the
  *  current prompt is one large panel with an accent rail and a cut corner,
  *  its countdown a big mono figure over a thin bar (yellow rail and bar
@@ -123,6 +127,7 @@ export function PokeView(props: { scanner: MemoryScanner; map: ParsedMap | null;
   const row: CSSProperties = { display: 'flex', gap: ch.gap, flexWrap: 'wrap', alignItems: 'center' };
   const ask: CSSProperties = { fontSize: 22, fontWeight: 800, lineHeight: 1.3 };
   const hold = pending?.kind === 'timed' && pending.label.startsWith('HOLD');
+  const engineOff = banner.includes(ENGINE_OFF_BANNER);
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '420px minmax(0, 1fr)', gap: ch.gap, height: '100%', minHeight: 0 }}>
@@ -135,12 +140,17 @@ export function PokeView(props: { scanner: MemoryScanner; map: ParsedMap | null;
           <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: TYPE.label, fontWeight: 700 }}>time ×
             <TextInput aria-label="time scale" value={scale} onChange={setScale} monospace style={{ width: 60 }} disabled={running} /></label>
         </div>
+        {/* above the table, so Start and Stop are on screen without scrolling while a test runs */}
+        <div style={{ ...row, marginBottom: 8 }}>
+          <Button kind="primary" onClick={() => void start()} disabled={running || !scanner.available()}>Start the poke test</Button>
+          <Button kind="danger" onClick={stopTest} disabled={!running}>Stop</Button>
+        </div>
         <table style={{ width: '100%', fontSize: TYPE.label, borderCollapse: 'collapse', background: t.bg, border: `1px solid ${t.line}` }}>
           <thead><tr style={{ ...mono, textAlign: 'left' }}><th style={th}>STEP</th><th style={th}>ENGINE</th><th style={th}>REPS</th><th style={th}>TOTAL</th><th style={th}>NOTES</th></tr></thead>
           <tbody>
             {steps.map((s) => (
               <tr key={s.name} style={{ borderBottom: `1px solid ${t.line}` }}>
-                <td style={{ ...mono, ...td, fontWeight: 800, borderLeft: `4px solid ${s.engine === 'off' ? t.warn : 'transparent'}` }}>{s.name}</td>
+                <td style={{ ...mono, ...td, fontWeight: 800, paddingLeft: 10, boxShadow: s.engine === 'off' ? `inset 4px 0 0 ${t.warn}` : undefined }}>{s.name}</td>
                 <td style={td}>
                   {/* a step that stops the engine: filled yellow, and the word says it */}
                   <span style={s.engine === 'off' ? { display: 'inline-block', padding: '1px 7px', background: t.warn, color: t.onWarn, fontWeight: 800, letterSpacing: '0.04em' } : { color: t.fg2 }}>{s.engine === 'off' ? 'OFF' : 'running'}</span>
@@ -162,12 +172,13 @@ export function PokeView(props: { scanner: MemoryScanner; map: ParsedMap | null;
           {stepsErr && <Note style={{ color: t.alarm, fontWeight: 700 }}>{stepsErr}</Note>}
         </details>
         <Note>Read-only: Honda read requests only, never the expert unlock. {props.live ? 'The live session pauses for the test and resumes after it.' : 'No live session is running.'}{props.demo ? ' Demo RAM: the steps drive the built-in simulator (a dry run).' : ''}</Note>
-        <div style={row}>
-          <Button kind="primary" onClick={() => void start()} disabled={running || !scanner.available()}>Start the poke test</Button>
-          <Button kind="danger" onClick={stopTest} disabled={!running}>Stop</Button>
-        </div>
       </Card>
-      <Card title={running ? banner || 'Running' : results ? 'Report' : 'Poke test'}>
+      <Card title={running ? 'Running' : results ? 'Report' : 'Poke test'}>
+        {/* the step that is running, as written (a card title would put it in capitals); yellow when it stops the engine */}
+        {running && banner && (
+          <div data-testid="poke-banner" style={{ fontSize: TYPE.body, fontWeight: 800, lineHeight: 1.35, padding: '6px 10px', marginBottom: 8, overflowWrap: 'anywhere',
+            background: engineOff ? t.warn : t.bg, color: engineOff ? t.onWarn : t.fg, border: `1px solid ${engineOff ? t.warn : t.line}`, borderLeft: `4px solid ${engineOff ? t.onWarn : t.accent}` }}>{banner}</div>
+        )}
         {running && pending && (
           <div style={{ ...panelStyle(t, { rail: hold ? t.warn : t.accent, cut: 18 }), background: t.bg, padding: '14px 18px 18px' }} data-testid="poke-prompt">
             {pending.kind === 'ask' && <>

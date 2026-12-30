@@ -105,8 +105,8 @@ export function RankView(props: { scanner: MemoryScanner; map: ParsedMap | null;
   const row = rows[sel];
   const assign = () => {
     if (!row || !assignTo) return;
-    const ch = map?.channels.find((c) => c.name === assignTo);
-    const was = ch ? `${ch.label} (${ch.name}) now 0x${hex2(ch.addr)}` : assignTo;
+    const chan = map?.channels.find((c) => c.name === assignTo);
+    const was = chan ? `${chan.label} (${chan.name}) now 0x${hex2(chan.addr)}` : assignTo;
     if (!confirm(`${was}\n\nwill read ${row.label} from now on. It is marked unverified and the map's version moves on. The formula is not changed.`)) return;
     try {
       props.setMapText(assignAddress(props.mapText, assignTo, row.candidate.addr, row.candidate.width, row.candidate.endian));
@@ -133,8 +133,8 @@ export function RankView(props: { scanner: MemoryScanner; map: ParsedMap | null;
         <Button hotkey="G" kind="primary" onClick={doRank} disabled={!scanner.available() && scanner.recording().length === 0} style={{ minHeight: hit }}>Rank now</Button>
         <span style={{ ...num, fontSize: TYPE.label, background: t.sunk, border: `1px solid ${t.line}`, padding: '4px 10px' }}>{scanner.recording().length} sweeps in the history</span>
       </div>
-      <Note style={{ color: t.fg, fontSize: TYPE.label, margin: 0, padding: '6px 10px', background: t.sunk, borderLeft: `4px solid ${t.accent}` }}>{instruction}</Note>
-      <div style={{ ...panelStyle(t, { rail: false, cut: false }), overflowX: 'auto', flexShrink: 0 }}>
+      <Note style={{ color: t.fg, fontSize: TYPE.label, margin: 0, padding: '6px 10px', background: t.bg, borderLeft: `4px solid ${t.accent}` }}>{instruction}</Note>
+      <div style={{ ...panelStyle(t, { rail: false, cut: false }), background: t.panel, overflowX: 'auto', flexShrink: 0 }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: TYPE.body }}>
           <thead><tr style={{ ...mono, fontSize: TYPE.tiny, textAlign: 'left' }}><th style={{ ...head, paddingLeft: 13 }}>ADDRESS</th><th style={head}>FOLLOWS IT</th><th style={head}>RANGE</th><th style={head}>NOW</th><th style={head}>FIT / NOTE</th><th style={{ ...head, textAlign: 'right' }}>IN THE MAP AS</th></tr></thead>
           <tbody>
@@ -163,7 +163,7 @@ export function RankView(props: { scanner: MemoryScanner; map: ParsedMap | null;
         </table>
         {!rows.length && <Note style={{ fontSize: TYPE.label, margin: 0, padding: '10px 13px' }}>{ranked ? why || 'Nothing moved with it in these sweeps.' : 'Not ranked yet.'}</Note>}
       </div>
-      <div style={{ ...band, padding: `${ch.pad}px 10px`, background: t.sunk, border: `1px solid ${t.line}`, borderLeft: `4px solid ${t.accent}`, fontSize: TYPE.body, fontWeight: 600 }}>
+      <div style={{ ...band, padding: `${ch.pad}px 10px`, background: t.bg, border: `1px solid ${t.line}`, borderLeft: `4px solid ${t.accent}`, fontSize: TYPE.body, fontWeight: 600 }}>
         <span>Give {row ? <strong style={{ ...num, fontWeight: 800 }}>{row.label}</strong> : 'the selected address'} to</span>
         <Select aria-label="assign to channel" value={assignTo} onChange={setAssignTo} style={{ minHeight: hit, minWidth: 0 }}
           options={(map?.channels ?? []).map((c) => [c.name, `${c.label} (${c.name}) now 0x${hex2(c.addr)}${c.status === 'verified' ? '  verified' : ''}`] as const)} />

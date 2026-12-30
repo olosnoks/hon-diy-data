@@ -9,8 +9,10 @@
  * Looks (0.4.0, docs/design/UI-REFRESH.md): the list's rows carry a stripe in
  * the event kind's colour, the day buttons, filter chips and actions are as
  * high as a finger needs (useChrome().hit), and the chosen event is one large
- * panel with its timeline. On touch the filter chips sit in one row that
- * scrolls sideways, so the list keeps its height.
+ * panel with its timeline. The filter chips wrap onto a second line when one
+ * will not hold them (on touch they are narrower at the sides so two lines
+ * do), so none is ever off the screen. On touch, where no tooltip shows, a
+ * Show on GPS map button that cannot work says why in its own words.
  */
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { LoadedDrive } from '../../core/types';
@@ -41,7 +43,7 @@ function kindColour(t: Theme, kind: EventKind): string {
 }
 
 function badge(t: Theme, kind: EventKind, touch: boolean) {
-  const base = { fontSize: touch ? TYPE.label : TYPE.tiny, fontWeight: 800, letterSpacing: '0.02em', padding: touch ? '5px 4px' : '3px 4px', width: touch ? 128 : 106,
+  const base = { fontSize: touch ? TYPE.label : TYPE.tiny, fontWeight: 800, letterSpacing: '0.02em', padding: touch ? '5px 4px' : '3px 4px', width: touch ? 128 : 112,
     textAlign: 'center' as const, whiteSpace: 'nowrap' as const, flexShrink: 0, boxSizing: 'border-box' as const };
   const filled = (bg: string, fg: string) => ({ ...base, background: bg, color: fg, border: `2px solid ${bg}` });
   const outline = (c: string, fg = c) => ({ ...base, border: `2px solid ${c}`, color: fg });
@@ -146,10 +148,11 @@ export default function EventsScreen() {
   }, [shown, sel, days, dayKey]);
 
   const totalS = (data?.drives ?? []).reduce((s, d) => s + d.info.durationS, 0);
-  // chips: as high as a finger needs, but narrower than a full button so a row holds more of them
   // the four actions share one row on the radio: less padding at the sides there
   const act: CSSProperties | undefined = ch.touch ? { padding: '0 12px' } : undefined;
-  const chip: CSSProperties = { padding: `0 ${ch.touch ? 14 : 10}px`, fontSize: ch.touch ? TYPE.body : TYPE.label, flexShrink: 0 };
+  // chips: as high as a finger needs, but narrower than a full button so a row holds more of them
+  const chip: CSSProperties = { padding: '0 10px', fontSize: ch.touch ? TYPE.body : TYPE.label, flexShrink: 0 };
+  const hasGps = !!drive && drive.gps.t.length > 0;
   const menuItem = (on: boolean, last = false): CSSProperties => ({
     display: 'flex', alignItems: 'center', minHeight: ch.hit, boxSizing: 'border-box', textAlign: 'left', padding: '4px 14px',
     background: on ? t.accent : 'transparent', color: on ? t.onAccent : last ? t.fg2 : t.fg, border: 0, borderBottom: last ? 0 : `1px solid ${t.line}`,
@@ -175,7 +178,7 @@ export default function EventsScreen() {
             </select>
             <span data-testid="summary" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>· {data?.drives.length ?? 0} drive{data?.drives.length === 1 ? '' : 's'} · {Math.round(totalS / 60)} min</span>
           </div>
-          <div role="group" aria-label="Filter" style={{ display: 'flex', gap: 6, flexWrap: ch.touch ? 'nowrap' : 'wrap', overflowX: ch.touch ? 'auto' : undefined, padding: `${ch.pad}px 12px` }}>
+          <div role="group" aria-label="Filter" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: `${ch.pad}px 12px` }}>
             <Btn t={t} pressed={filter === 'all'} style={chip} onClick={() => setFilter('all')}>All {events.filter((e) => !KIND_QUIET.includes(e.kind)).length}</Btn>
             {KIND_ORDER.filter((k) => counts[k] || KIND_ALWAYS.includes(k)).map((k) => (
               <Btn key={k} t={t} pressed={filter === k} style={{ ...chip, boxShadow: `inset 0 -3px 0 ${kindColour(t, k)}` }} onClick={() => setFilter(filter === k ? 'all' : k)}>
@@ -214,7 +217,7 @@ export default function EventsScreen() {
                 {hot && <svg aria-hidden width="14" height="13" viewBox="0 0 14 13"><path d="M7 0 L14 13 L0 13 Z" fill={t.onAlarm} /></svg>}
                 <span data-testid="verdict">{verdict}{own ? ' (yours)' : ''}</span>
               </span>
-              <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, color: t.fg2, marginLeft: 'auto' }}>{sel.drive} · {length(drive.info.durationS)}</span>
+              <span style={{ fontFamily: FONTS.mono, fontSize: ch.touch ? TYPE.label : TYPE.tiny, fontWeight: 700, color: t.fg2, marginLeft: 'auto' }}>{sel.drive} · {length(drive.info.durationS)}</span>
             </div>
             {sel.why && (
               <div data-testid="why" style={{ background: t.sunk, padding: '10px 12px', fontSize: ch.touch ? TYPE.title : TYPE.body, lineHeight: 1.4 }}>
@@ -235,8 +238,9 @@ export default function EventsScreen() {
             <div style={{ display: 'flex', gap: ch.gap, flexWrap: 'wrap', position: 'relative', flexShrink: 0 }}>
               {/* no F4 on the radio: the key's name shows only where there is a keyboard */}
               <Btn t={t} primary style={act} onClick={() => openInReplay(sel.drive, sel.t)}>{ch.touch ? 'Open in Replay' : 'Open in Replay (F4)'}</Btn>
-              <Btn t={t} style={act} onClick={() => showOnMap(sel.drive, sel.t)} disabled={!drive.gps.t.length}
-                title={drive.gps.t.length ? '' : 'No GPS in this drive'}>Show on GPS map</Btn>
+              {/* a finger gets no tooltip: there the button itself says why it is off */}
+              <Btn t={t} style={act} onClick={() => showOnMap(sel.drive, sel.t)} disabled={!hasGps}
+                title={hasGps ? '' : 'No GPS in this drive'}>{ch.touch && !hasGps ? 'Show on GPS map (no GPS)' : 'Show on GPS map'}</Btn>
               <Btn t={t} style={act} onClick={() => { setEditing(sel.id); setVerdictMenu(false); }}>{notes[sel.id] ? 'Edit the note' : 'Add a note'}</Btn>
               <button type="button" style={{ ...btnStyle(t, { hit: ch.hit, pressed: verdictMenu }), ...act }} aria-expanded={verdictMenu} onClick={() => setVerdictMenu((v) => !v)}>Change verdict</button>
               {verdictMenu && (

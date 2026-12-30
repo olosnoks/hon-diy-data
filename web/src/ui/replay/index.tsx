@@ -22,7 +22,8 @@
  * finger can hit, the map, the g-g, this pull, the lanes and the sensor list
  * are panels with an accent rail, the figures are mono. On a touch screen the
  * scrubber gets a row of its own, full width, the drive's name moves up beside
- * the clock, and the side columns are narrower so the lanes get the room.
+ * the clock and is as high as a finger needs, and the sensor list is narrower
+ * so the lanes get the room (the left column is not: THIS PULL needs its width).
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { LoadedDrive } from '../../core/types';
@@ -220,7 +221,8 @@ export default function ReplayScreen() {
     alignOverlay(keys[(i + 1) % keys.length]!);
   }, [model, alignOverlay]);
 
-  const addLane = useCallback((ch: string) => setLanes((ls) => (ls.some((l) => l.id === ch) ? ls : [...ls, { id: ch }])), []);
+  // a default lane comes back as it was (rpm with its idle target)
+  const addLane = useCallback((ch: string) => setLanes((ls) => (ls.some((l) => l.id === ch) ? ls : [...ls, DEFAULT_LANES.find((d) => d.id === ch) ?? { id: ch }])), []);
 
   // ---- keys
   useEffect(() => {
@@ -258,7 +260,7 @@ export default function ReplayScreen() {
   }, [picker, model, act, setCursor, stepEvent, togglePlay, setOverlay, cycleAlign, goLive]);
 
   // a touch screen has no keys: the key letters in button labels are left out there
-  const touch0 = ch.touch;
+  const touch = ch.touch, hit = ch.hit;
   const pickerEl = picker && (
     <DrivePicker source={source} theme={t} title={picker === 'open' ? 'Open a drive' : 'Lay a second drive over this one'}
       exclude={picker === 'compare' ? opened?.drive.info.name : undefined}
@@ -272,8 +274,8 @@ export default function ReplayScreen() {
         <div style={{ ...panelStyle(t), maxWidth: '100%', padding: '16px 28px 18px 18px', display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'flex-start' }}>
           <div style={{ fontSize: TYPE.body, fontWeight: 600, color: t.fg2 }}>{status}</div>
           <div style={{ display: 'flex', gap: ch.gap, flexWrap: 'wrap' }}>
-            <button type="button" onClick={() => setPicker('open')} style={btnStyle(t, { hit: ch.hit, primary: true })}>{touch0 ? 'Open a drive' : 'Open a drive (O)'}</button>
-            {!live && <button type="button" onClick={goLive} style={btnStyle(t, { hit: ch.hit })}>{touch0 ? 'Live' : 'Live (L)'}</button>}
+            <button type="button" onClick={() => setPicker('open')} style={btnStyle(t, { hit: ch.hit, primary: true })}>{touch ? 'Open a drive' : 'Open a drive (O)'}</button>
+            {!live && <button type="button" onClick={goLive} style={btnStyle(t, { hit: ch.hit })}>{touch ? 'Live' : 'Live (L)'}</button>}
           </div>
         </div>
         {pickerEl}
@@ -302,10 +304,10 @@ export default function ReplayScreen() {
   const rpmNow = at('rpm'), torque = at('torque');
   // column widths in design pixels (vw / vh are window pixels, not the scaled stage's)
   const compact = stage.height < COMPACT_BELOW;
-  const touch = ch.touch, hit = ch.hit;
   const clampPx = (lo: number, v: number, hi: number) => Math.max(lo, Math.min(hi, v));
-  // on a touch screen the side columns give way to the lanes
-  const leftW = touch ? clampPx(220, stage.width * 0.25, 340) : clampPx(220, stage.width * 0.29, 400);
+  // on a touch screen the sensor list gives way to the lanes; the left column keeps its width, or
+  // THIS PULL beside the g-g is too narrow to read
+  const leftW = clampPx(220, stage.width * 0.29, 400);
   const asideW = touch ? clampPx(200, stage.width * 0.22, 300) : clampPx(200, stage.width * 0.24, 330);
   const bottomH = compact ? 132 : clampPx(140, stage.height * 0.26, 200);
   const gap = compact ? 6 : ch.gap;
@@ -316,7 +318,7 @@ export default function ReplayScreen() {
     ({ ...btnStyle(t, { hit, ...o }), flexShrink: 0, ...(touch ? { padding: '0 12px' } : {}) });
 
   // ---- the pieces of the transport (a touch screen lays them out in two rows)
-  const scrubH = touch ? 40 : 30, mid = scrubH / 2, trackH = touch ? 6 : 4;
+  const scrubH = touch ? hit : 30, mid = scrubH / 2, trackH = touch ? 6 : 4;
   const playEl = (
     <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}
       style={{ ...btnStyle(t, { hit, primary: true }), width: hit + 12, padding: 0, flexShrink: 0, fontSize: touch ? 20 : 15 }}>
@@ -361,7 +363,7 @@ export default function ReplayScreen() {
   );
   const clip: CSSProperties = touch ? { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : { whiteSpace: 'nowrap' };
   const nameEl = <span data-testid="drive-name" style={{ fontFamily: FONTS.mono, fontSize: touch ? TYPE.body : TYPE.label, color: t.fg, fontWeight: 700, ...clip }}>{drive.info.name}</span>;
-  const lengthEl = <span style={clip}>{live ? `last ${LIVE_WINDOW_S} s · O opens a drive` : length(drive.info.durationS)}</span>;
+  const lengthEl = <span style={clip}>{live ? (touch ? `last ${LIVE_WINDOW_S} s` : `last ${LIVE_WINDOW_S} s · O opens a drive`) : length(drive.info.durationS)}</span>;
   const second = (model.overlayName || note) ? (
     <>
       {model.overlayName && (
@@ -468,7 +470,7 @@ export default function ReplayScreen() {
         <aside style={{ ...box, width: asideW, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
           <div style={{ padding: '7px 10px 5px', borderBottom: `1px solid ${t.line}`, display: 'flex', flexWrap: 'wrap', columnGap: 8, justifyContent: 'space-between', alignItems: 'baseline', flexShrink: 0 }}>
             <span style={caps}>ALL SENSORS AT CURSOR</span>
-            <span style={{ fontSize: TYPE.tiny, fontWeight: 600, color: t.fg2 }}>click = add lane</span>
+            <span style={{ fontSize: small, fontWeight: 600, color: t.fg2 }}>click = add lane</span>
           </div>
           <div style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', padding: '4px 8px 8px', display: 'flex', flexDirection: 'column', gap: 6 }}>
             {GROUPS.filter((g) => g.key !== 'calc').map((g) => {

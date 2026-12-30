@@ -3,18 +3,19 @@
  * coloured by the samples logged there (log scale) or by the mean injector
  * time, ignition or fuel trim. Grey = no samples in that cell yet.
  *
- * The colours come from the theme's series colours: violet (low) through
- * cyan and green to orange (high); fuel trim runs cyan (rich) to orange
- * (lean) around a muted middle. The cell under the pointer is outlined in
- * the theme's live point colour and its two axis labels light up with it.
+ * The colours come from the theme: a dim violet (low) through violet and
+ * cyan to the warn yellow (high), each step lighter than the one before, so
+ * the ramp reads by lightness alone (no green against orange); fuel trim runs
+ * cyan (rich) to orange (lean) around a muted middle. The cell under the
+ * pointer or the finger is outlined in the theme's live point colour and its
+ * two axis labels light up with it.
  * The grid sits in a panel (kit) and the axis labels are never under
  * TYPE.label.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { INK, TYPE, panelStyle, useChrome } from '../kit';
+import { INK, Seg, TYPE, panelStyle, useChrome } from '../kit';
 import { DRACULA, FONTS, type Theme } from '../theme';
 import { CELL_KEYS, cellValue, coverage, type CellKey, type CellMap } from './cells';
-import { Tabs } from './widgets';
 
 type RGB = [number, number, number];
 
@@ -29,13 +30,14 @@ function mix(a: string, b: string, f: number): string {
   return hex([0, 1, 2].map((k) => x[k]! + (y[k]! - x[k]!) * f) as RGB);
 }
 
-/** Low to high: a dim violet, then the theme's violet, cyan, green and orange. */
+/** Low to high, lighter at every step: a dim violet, the theme's violet, its cyan, the warn yellow. */
 export function seqStops(t: Theme): string[] {
-  return [mix(t.panel, t.series[0], 0.45), t.series[0], t.series[2], t.series[3], t.series[4]];
+  return [mix(t.panel, t.series[0], 0.45), t.series[0], t.series[2], t.warn];
 }
 /** Fuel trim: cyan = rich, a muted middle at 0, orange = lean. */
 export function divStops(t: Theme): string[] {
-  return [t.series[2], mix(t.series[2], t.rule, 0.6), t.rule, mix(t.series[4], t.rule, 0.6), t.series[4]];
+  // the half steps keep most of their own colour: a small lean trim must still read as orange, not grey
+  return [t.series[2], mix(t.series[2], t.rule, 0.38), t.rule, mix(t.series[4], t.rule, 0.38), t.series[4]];
 }
 /** A point on a ramp of colour stops, f in 0..1. */
 function along(stops: string[], f: number): string {
@@ -44,14 +46,17 @@ function along(stops: string[], f: number): string {
   return mix(stops[i]!, stops[i + 1]!, x - i);
 }
 
-export function cellColour(cells: CellMap, key: CellKey, j: number, i: number, maxHits: number, t: Theme = DRACULA): string | null {
-  const v = cellValue(cells, key, j, i);
+/** The fill for a cell's value on `stops` (null = nothing logged there): samples on a log scale, the rest over the key's range. */
+function fillOf(v: number, key: CellKey, maxHits: number, stops: string[]): string | null {
   if (!Number.isFinite(v) || (key === 'hits' && v <= 0)) return null;
-  if (key === 'hits') return along(seqStops(t), Math.log(v) / Math.log(Math.max(2, maxHits)));
-  const spec = CELL_KEYS.find((k) => k.key === key)!;
-  const [lo, hi] = spec.range!;
-  const f = (v - lo) / (hi - lo);
-  return along(key === 'trim' ? divStops(t) : seqStops(t), f);
+  if (key === 'hits') return along(stops, Math.log(v) / Math.log(Math.max(2, maxHits)));
+  const range = CELL_KEYS.find((k) => k.key === key)?.range;
+  return range ? along(stops, (v - range[0]) / (range[1] - range[0])) : null;
+}
+const stopsFor = (key: CellKey, t: Theme) => (key === 'trim' ? divStops(t) : seqStops(t));
+
+export function cellColour(cells: CellMap, key: CellKey, j: number, i: number, maxHits: number, t: Theme = DRACULA): string | null {
+  return fillOf(cellValue(cells, key, j, i), key, maxHits, stopsFor(key, t));
 }
 
 const rpmText = (r: number) => (r >= 1000 ? `${(r / 1000).toFixed(1)}k` : String(r));
@@ -87,17 +92,11 @@ export default function CellView({ t, cells, title }: { t: Theme; cells: CellMap
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size.w, size.h);
     const cw = (size.w - padL - padR) / nx, chh = (size.h - padT - padB) / ny;
-    const seqS = seqStops(t), divS = divStops(t);
-    const hitsDen = Math.log(Math.max(2, maxHits));
-    const range = CELL_KEYS.find((k) => k.key === key)?.range;
+    const stops = stopsFor(key, t);
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
         const x = padL + i * cw, y = padT + (ny - 1 - j) * chh;
-        const v = cellValue(cells, key, j, i);
-        let fill: string | null = null;
-        if (key === 'hits') { if (v > 0) fill = along(seqS, Math.log(v) / hitsDen); }
-        else if (Number.isFinite(v) && range) fill = along(key === 'trim' ? divS : seqS, (v - range[0]) / (range[1] - range[0]));
-        ctx.fillStyle = fill ?? t.sunk;
+        ctx.fillStyle = fillOf(cellValue(cells, key, j, i), key, maxHits, stops) ?? t.sunk;
         ctx.fillRect(x + 1, y + 1, cw - 2, chh - 2);
       }
     }
@@ -143,7 +142,8 @@ export default function CellView({ t, cells, title }: { t: Theme; cells: CellMap
     ctx.restore();
   }, [cells, key, hover, size, t, maxHits, nx, ny, tick, padB, padL, padR, padT]);
 
-  const onMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  // a mouse points, a finger taps or slides: both show the cell's figures
+  const onPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const cw = (size.w - padL - padR) / nx, chh = (size.h - padT - padB) / ny;
     const i = Math.floor((e.clientX - r.left - padL) / cw);
@@ -152,7 +152,7 @@ export default function CellView({ t, cells, title }: { t: Theme; cells: CellMap
   };
 
   const spec = CELL_KEYS.find((k) => k.key === key)!;
-  const ramp = key === 'trim' ? divStops(t) : seqStops(t);
+  const ramp = stopsFor(key, t);
   const legend = key === 'hits' ? ['1', String(Math.round(Math.sqrt(maxHits))), String(maxHits)]
     : key === 'trim' ? ['−12 % rich', '0', '+12 % lean'] : [String(spec.range![0]), String((spec.range![0] + spec.range![1]) / 2), String(spec.range![1])];
   const hv = hover ? cellValue(cells, key, hover[0], hover[1]) : NaN;
@@ -162,12 +162,13 @@ export default function CellView({ t, cells, title }: { t: Theme; cells: CellMap
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: ch.gap, height: '100%', minHeight: 0 }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Tabs t={t} label="Colour cells by" items={CELL_KEYS.map((k) => [k.key, k.label] as [CellKey, string])} value={key} onChange={setKey} />
+        <Seg t={t} tabs wrap label="Colour cells by" items={CELL_KEYS.map((k) => [k.key, k.label] as [CellKey, string])} value={key} onChange={setKey} />
         <div style={{ flexGrow: 1 }} />
         <span style={{ ...pill, fontSize: TYPE.label, fontWeight: 700, borderLeft: `4px solid ${t.accent}` }} data-testid="cell-coverage">Cells with data <b style={{ fontFamily: FONTS.mono, fontSize: TYPE.body, fontWeight: 800, letterSpacing: '-0.02em' }}>{cov.seen} / {cov.total}</b></span>
       </div>
       <figure ref={box} style={{ ...panelStyle(t, { cut: false }), margin: 0, flexGrow: 1, minHeight: 0, position: 'relative' }}>
-        <canvas ref={canvas} role="img" aria-label={`${title}: ${spec.label} per RPM × MAP cell`} onMouseMove={onMove} onMouseLeave={() => setHover(null)}
+        <canvas ref={canvas} role="img" aria-label={`${title}: ${spec.label} per RPM × MAP cell`} onPointerDown={onPoint} onPointerMove={onPoint}
+          onPointerLeave={(e) => { if (e.pointerType === 'mouse') setHover(null); }}
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', touchAction: 'manipulation' }} />
       </figure>
       <div style={{ display: 'flex', gap: 16, alignItems: 'center', fontSize: TYPE.label, fontWeight: 600, flexWrap: 'wrap' }}>

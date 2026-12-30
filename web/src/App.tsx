@@ -1,6 +1,7 @@
 /**
  * The app shell: scaling stage, top bar (F1-F8 + status), the screen under
- * it, and the global keys. Same on web, Windows, Linux and Android.
+ * it (the router also draws the alarm glow round it), the bottom strip, the
+ * stall banner, and the global keys. Same on web, Windows, Linux and Android.
  */
 import { useEffect } from 'react';
 import { useSession } from './core/session';
@@ -11,7 +12,6 @@ import { ScreenRouter } from './ui/shell/Router';
 import { Stage } from './ui/shell/Stage';
 import { TopBar } from './ui/shell/TopBar';
 import { useTheme } from './ui/shell/useTheme';
-import { EdgeGlow } from './ui/kit';
 
 export function App() {
   const t = useTheme();
@@ -40,7 +40,6 @@ function Shell() {
         <ScreenRouter />
         <BottomStrip />
         <StallBannerBar />
-        <EdgeGlow />
       </div>
   );
 }

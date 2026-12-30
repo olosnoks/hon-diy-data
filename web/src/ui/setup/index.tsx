@@ -375,7 +375,7 @@ export default function SetupScreen(props: SetupScreenProps) {
   return (
     <ThemeContext.Provider value={theme}>
       <div data-testid="setup-screen" style={{ background: theme.bg, color: theme.fg, fontFamily: FONTS.sans, height: '100%', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        <div style={{ flexShrink: 0, padding: ch.pad, borderBottom: `1px solid ${theme.line}`, background: theme.panel }}>
+        <div style={{ flexShrink: 0, padding: `${ch.touch ? ch.pad : 0}px ${ch.pad}px`, borderBottom: `1px solid ${theme.line}`, background: theme.panel }}>
           <Seg t={theme} tabs wrap label="Setup tabs" value={tab} onChange={setTab} items={tabs.map(([k, text]): [SetupTab, ReactNode] => [k, text])} />
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: ch.pad }}>

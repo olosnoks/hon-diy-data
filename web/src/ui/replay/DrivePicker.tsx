@@ -7,6 +7,13 @@
  * "Keep" marks a drive so it is never pruned. "Import file…" reads a
  * hondalog.db from the Python app or another device, or an old CSV, MSL or
  * MLG log (a new drive).
+ *
+ * Also opened from F5 Power. The F keys go on to the shell, so the screen can
+ * still be changed with the picker up. The keys keep working after a click on
+ * a row or on the dialog's own ground, and after the delete question closes:
+ * focus goes back to the search box, or on a touch screen to the dialog (so
+ * the soft keyboard stays down until the search box is tapped). The delete
+ * question keeps its own height however long the list is.
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { DriveInfo } from '../../core/types';
@@ -93,11 +100,21 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
   const [askingKeep, setAskingKeep] = useState(false);
   const [selectName, setSelectName] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const ch = useChrome();
+  const touch = ch.touch;
+  // where the keys go: the search box, or on touch the dialog itself (no soft keyboard until the box is tapped)
+  const focusHome = () => { (touch ? dialog.current : search.current)?.focus(); };
 
   const refresh = () => source.listDrives().then(setAll, (e: unknown) => { setAll([]); setMessage(`Cannot list drives: ${String(e)}`); });
-  useEffect(() => { void refresh(); search.current?.focus(); }, [source]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void refresh(); focusHome(); }, [source]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // the question's buttons go when it closes: take the focus back, or the keys stop working
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    if (wasAsking.current && !asking) focusHome();
+    wasAsking.current = !!asking;
+  }, [asking]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = useMemo(() => pickerRows((all ?? []).filter((d) => d.name !== exclude)).filter((r) => matches(r, query)), [all, query, exclude]);
   const current = rows[Math.min(sel, rows.length - 1)] ?? null;
@@ -166,6 +183,7 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
   };
 
   const onKey = (e: KeyboardEvent) => {
+    if (/^F\d{1,2}$/.test(e.key)) return;   // F1-F12 are the shell's (it changes screen, and stops F5 reloading the page)
     e.stopPropagation();          // the screen's keys (← → [ ] …) stay out of the dialog
     if (asking) {
       if (e.key === 'Escape') { closeAsk(); e.preventDefault(); }
@@ -181,7 +199,7 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
   const btn = (o: { primary?: boolean; pressed?: boolean; danger?: boolean; disabled?: boolean } = {}) => btnStyle(t, { hit: ch.hit, ...o });
   // the columns: the name, when it started, how long it ran, then the notes
   const nameW = 300, startW = 190, lenW = 84;
-  const head = { fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase' as const, color: t.fg2 };
+  const head = { fontSize: touch ? TYPE.label : TYPE.tiny, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase' as const, color: t.fg2 };
 
   let empty = message;
   if (all && !rows.length && !message) {
@@ -189,8 +207,8 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKey}
-      style={{ position: 'absolute', inset: 0, zIndex: 1000, background: t.bg + 'E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div ref={dialog} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onKeyDown={onKey}
+      style={{ position: 'absolute', inset: 0, zIndex: 1000, outline: 'none', background: t.bg + 'E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ ...panelStyle(t, { cut: false }), width: ch.touch ? 'min(1000px, 97%)' : 'min(860px, 96%)', height: ch.touch ? 'min(660px, 97%)' : 'min(520px, 94%)',
         padding: ch.touch ? 14 : 16, display: 'flex', flexDirection: 'column', gap: ch.gap, fontFamily: FONTS.sans }}>
         <div style={{ fontSize: TYPE.title, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase' }}>{title}</div>
@@ -198,10 +216,11 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
           onChange={(e) => { setQuery(e.target.value); setSel(0); }}
           style={{ fontFamily: FONTS.sans, fontSize: ch.touch ? TYPE.title : TYPE.body, fontWeight: 600, minHeight: ch.hit, boxSizing: 'border-box', padding: '4px 12px', flexShrink: 0,
             background: t.sunk, color: t.fg, border: `2px solid ${t.accent}`, outline: 'none' }} />
-        <div role="listbox" aria-label="Drives" style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', background: t.bg, border: `1px solid ${t.line}` }}>
+        <div role="listbox" aria-label="Drives" style={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', background: t.bg, border: `1px solid ${t.line}` }}>
           <div style={{ ...head, display: 'flex', gap: 10, position: 'sticky', top: 0, zIndex: 1, background: t.sunk, borderBottom: `1px solid ${t.line}`, padding: '6px 12px 5px 17px' }}>
             <span style={{ width: nameW, flexShrink: 0 }}>Drive</span><span style={{ width: startW, flexShrink: 0 }}>Started</span><span style={{ width: lenW, flexShrink: 0 }}>Length</span><span>Notes</span>
           </div>
+          {/* a press on a row takes no focus (onMouseDown): it stays where the keys work */}
           {rows.map((r, i) => {
             const on = r === current;
             const d = r.info;
@@ -211,6 +230,7 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
               : [d.reason ?? ''];
             return (
               <div key={d.name} role="option" aria-selected={on} data-name={d.name} data-stall={stall || undefined}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setSel(i)} onDoubleClick={() => onOpen(d.name)}
                 style={{ ...rowStyle(t, { hit: ch.hit, selected: on, colour: stall ? t.alarm : undefined }), fontSize: ch.touch ? TYPE.body : TYPE.label, userSelect: 'none' }}>
                 <span style={{ width: nameW, flexShrink: 0, boxSizing: 'border-box', paddingLeft: r.nested ? 22 : 0, fontFamily: FONTS.mono, fontWeight: r.nested ? 600 : 800, letterSpacing: '-0.02em',
@@ -234,7 +254,8 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
         <div aria-live="polite" style={{ fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 600, minHeight: 20, flexShrink: 0, color: t.fg2 }}>{all === null ? 'Loading…' : empty}</div>
         {asking ? (
           <div role="alertdialog" aria-label={askingKeep ? 'Marked keep' : 'Delete'}
-            style={{ ...panelStyle(t, { rail: t.alarm, cut: false }), borderColor: t.alarm, padding: 12, display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
+            style={{ ...panelStyle(t, { rail: t.alarm, cut: false }), borderColor: t.alarm, padding: 12, display: 'flex', flexDirection: 'column', gap: 10,
+              flexShrink: 0, maxHeight: '60%', boxSizing: 'border-box', overflowY: 'auto' }}>
             <div style={{ whiteSpace: 'pre-wrap', fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 600 }}>{askingKeep ? keepQuestion(asking.info.name) : deleteQuestion(asking)}</div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexShrink: 0 }}>
               <button type="button" style={btn()} onClick={closeAsk} autoFocus>Cancel</button>

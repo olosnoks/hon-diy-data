@@ -19,6 +19,7 @@
  */
 import type { SessionData } from '../../core/session';
 import { gearOfRatio } from '../../core/analysis/gear';
+import { TYPE } from '../kit';
 import { formatBound } from '../shell/format';
 
 export type Ctx = SessionData;
@@ -324,16 +325,18 @@ export const MAX_SCALE = 2.4;
 export const MIN_SCALE = 0.72;
 
 /** The sizes Tile.tsx draws with at a scale, so the tile and the fit use the same numbers. `tight` is the
- *  short-screen set (also used by a crowded group, scale under 1). Small text never goes under 12 px. */
+ *  short-screen set (also used by a crowded group, scale under 1). The label and the note are what a driver
+ *  reads: never under TYPE.label (13.5) from scale 1 up, 12 only in a crowded group (scale under 1). The
+ *  sparkline's row is never lower than the min / max figures beside it (12 px), so they stay off the bar. */
 export interface TileMetrics { tight: boolean; small: number; text: number; line: number; value: number; valueLine: number; padY: number; gap: number; meter: number; spark: number }
 export function tileMetrics(scale: number, compact = false): TileMetrics {
   const tight = compact || scale < 1;
   const small = 1 + (scale - 1) * 0.5;          // the small text grows half as fast as the tile
-  const text = Math.max(12, 12 * small);
+  const text = scale < 1 ? TYPE.tiny : Math.max(TYPE.label, 12 * small);
   const value = (compact ? 19 : 24) * scale;
   return {
     tight, small, text, line: text * (tight ? 1.15 : 1.2), value, valueLine: value * (tight ? 1.05 : 1.1),
-    padY: tight ? 5 : 9, gap: tight ? 0 : 2, meter: (tight ? 4 : 5) + 2, spark: Math.max(tight ? 10 : 14, 11 * small),
+    padY: tight ? 5 : 9, gap: tight ? 0 : 2, meter: (tight ? 4 : 5) + 2, spark: Math.max(tight ? 12 : 14, 11 * small),
   };
 }
 

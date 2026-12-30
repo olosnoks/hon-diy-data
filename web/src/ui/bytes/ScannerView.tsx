@@ -35,7 +35,7 @@ export function mappedAt(map: ParsedMap | null, addr: number): { name: string; s
 export function HexGrid(props: { scanner: MemoryScanner; map: ParsedMap | null; sel: number; onSelect: (a: number) => void }) {
   const t = useTheme();
   const { touch } = useChrome();
-  const rowH = touch ? 34 : 26;
+  const rowH = touch ? 30 : 26;   // 16 rows, the legend and the console must fit the radio's 720 px
   const { scanner: sc, map, sel } = props;
   useScannerRevision(sc);
   const cells: ReactElement[] = [];
@@ -52,7 +52,7 @@ export function HexGrid(props: { scanner: MemoryScanner; map: ParsedMap | null; 
         aria-label={`0x${hex2(a)} = ${v >= 0 ? hex2(v) : 'not read'}${fresh ? ', changing now' : changed ? ', changed earlier' : ''}`}
         onClick={() => props.onSelect(a)}
         style={{
-          ...mono, fontSize: 15, fontWeight: fresh ? 800 : changed ? 700 : 500, padding: 0, height: rowH, borderRadius: 0, cursor: 'pointer',
+          ...mono, fontSize: TYPE.body, fontWeight: fresh ? 800 : changed ? 700 : 500, padding: 0, height: rowH, borderRadius: 0, cursor: 'pointer',
           background: fresh ? t.livePoint : changed ? t.sunk : 'transparent', color: fresh ? t.bg : changed ? t.fg : t.fg2,
           border: `1px solid ${t.sunk}`, outline: a === sel ? `3px solid ${t.fg}` : guess ? `2px dashed ${fresh ? t.bg : t.unverified}` : 'none',
           outlineOffset: a === sel ? -3 : -4, boxShadow: changed && !fresh ? `inset 0 -4px 0 ${t.livePoint}` : 'none', touchAction: 'manipulation',
@@ -65,9 +65,9 @@ export function HexGrid(props: { scanner: MemoryScanner; map: ParsedMap | null; 
   return (
     <div role="grid" aria-label="RAM 0x00-0xFF" style={{ ...panelStyle(t, { cut: false }), background: t.panel, display: 'grid', gridTemplateColumns: '52px repeat(16, minmax(26px, 1fr))', padding: 2 }}>
       <span />
-      {Array.from({ length: 16 }, (_, c) => <span key={c} style={{ ...mono, fontSize: 13, fontWeight: 800, textAlign: 'center', color: t.fg2, lineHeight: '22px' }}>x{c.toString(16).toUpperCase()}</span>)}
+      {Array.from({ length: 16 }, (_, c) => <span key={c} style={{ ...mono, fontSize: TYPE.label, fontWeight: 800, textAlign: 'center', color: t.fg2, lineHeight: '18px' }}>x{c.toString(16).toUpperCase()}</span>)}
       {Array.from({ length: 16 }, (_, r) => [
-        <span key={`h${r}`} style={{ ...mono, fontSize: 13, fontWeight: 800, textAlign: 'right', paddingRight: 6, lineHeight: `${rowH}px`, color: t.fg2 }}>0x{r.toString(16).toUpperCase()}0</span>,
+        <span key={`h${r}`} style={{ ...mono, fontSize: TYPE.label, fontWeight: 800, textAlign: 'right', paddingRight: 6, lineHeight: `${rowH}px`, color: t.fg2 }}>0x{r.toString(16).toUpperCase()}0</span>,
         ...cells.slice(r * 16, r * 16 + 16),
       ])}
     </div>
@@ -142,10 +142,10 @@ export function ByteInspector(props: { scanner: MemoryScanner; map: ParsedMap | 
           return <span key={b} title={`bit ${b}`} style={{ ...mono, width: 30, height: 30, lineHeight: '26px', textAlign: 'center', fontWeight: 700,
             border: `2px solid ${on ? t.accent : t.line}`, boxSizing: 'border-box', background: on ? t.accent : t.sunk, color: on ? t.onAccent : t.fg2 }}>{on ? 1 : 0}</span>;
         })}
-        <span style={{ ...mono, fontSize: 13, fontWeight: 700, marginLeft: 6, color: t.fg2 }}>bit 7 → 0</span>
+        <span style={{ ...mono, fontSize: TYPE.label, fontWeight: 700, marginLeft: 6, color: t.fg2 }}>bit 7 → 0</span>
       </div>
       <Spark values={hist} />
-      <div style={{ ...mono, display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 700, marginTop: 6 }}>
+      <div style={{ ...mono, display: 'flex', justifyContent: 'space-between', fontSize: TYPE.label, fontWeight: 700, marginTop: 6 }}>
         <span>{known ? `min ${sc.minv[addr]}` : 'min --'}</span>
         <span>{known ? `max ${sc.maxv[addr]}` : 'max --'}</span>
         <span>{sc.changes[addr]} changes</span>
@@ -182,7 +182,7 @@ export function HexConsole(props: { scanner: MemoryScanner }) {
           title="Expert unlock: let the console send frames that are not reads. Every such frame is written to the log header.">Expert</Button>
         <Button testId="send" kind="primary" onClick={send} disabled={!sc.available()}>Send</Button>
       </div>
-      <div style={{ ...well(t), ...mono, borderLeft: `4px solid ${t.accent}`, padding: '6px 10px', fontSize: TYPE.label, fontWeight: 700, marginTop: 8, color: t.fg, wordBreak: 'break-all' }} data-testid="console-rx">RX  {sc.console() || '—'}</div>
+      <div style={{ ...well(t), ...mono, borderLeft: `4px solid ${t.accent}`, padding: '2px 10px', fontSize: TYPE.label, fontWeight: 700, marginTop: 8, color: t.fg, wordBreak: 'break-all' }} data-testid="console-rx">RX  {sc.console() || '—'}</div>
       {sc.expert && <Note>Expert is on: frames other than reads go out as typed ({sc.expertLog.length} sent).</Note>}
     </Card>
   );

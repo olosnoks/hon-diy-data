@@ -6,11 +6,15 @@
  * solid, cursor B dashed; each lane shows its value at A and, with B, A − B.
  *
  * Mouse: click / drag = cursor A, Shift+click = cursor B, wheel = zoom around
- * the pointer, Shift+wheel = pan. A lane's × removes it.
+ * the pointer, Shift+wheel = pan. A finger drags the cursor the same way (the
+ * plot takes the touch itself: no page scroll, and a cancelled touch ends the
+ * drag). A lane's × removes it.
  *
  * The look (0.4.0): each lane is a panel fill with its label, value and delta
  * on a chip railed in the trace's colour, nothing under 12 px; cursor A is the
- * live point's colour; the × is as big as a finger needs (useChrome().hit).
+ * live point's colour. The × is the end of that chip, a finger wide
+ * (useChrome().hit) and at most half the lane high, so it never lies over
+ * bare plot: a tap or the wheel anywhere else on the lane reaches the plot.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import uPlot from 'uplot';
@@ -205,8 +209,10 @@ export function Lanes(props: LanesProps) {
 
   const evColour = (e: DriveEvent) => ({ stall: t.alarm, near_stall: t.warn, dropout: t.series[2], key_off: t.comment, vtec: t.ok, harsh_accel: t.unverified, harsh_brake: t.unverified, corner: t.unverified, knock: t.unverified, mark: t.fg }[e.kind]);
   const fill = panelFill(t);
-  // the ×: a finger's width, never taller than its lane
-  const closeW = ch.hit, closeH = Math.max(22, Math.min(ch.hit, laneH - 1));
+  // the ×, on the end of the label chip: a finger's width, at most half its lane high
+  const closeW = ch.hit, closeH = Math.max(22, Math.min(ch.hit, Math.floor(laneH / 2)));
+  // the chip clears the panel's own rail (its rail is the trace's colour), and fits the lowest lane
+  const chipLeft = 6, chipTop = laneH >= 30 ? 2 : 0;
   const inWin = events.filter((e) => e.t1 + 0.5 >= win[0] + model.origin && e.t0 - 0.5 <= win[1] + model.origin);
 
   return (
@@ -223,10 +229,13 @@ export function Lanes(props: LanesProps) {
               <LanePlot model={model} id={l.id} extra={l.extra} flag={!!meta.flag} width={size.w} height={laneH - 1}
                 colour={laneColour(t, i)} theme={t} range={ranges[l.id] ?? [0, 1]} window={win} overlayKey={overlayKey} />
             ) : (
-              <div style={{ position: 'absolute', inset: 0, background: `repeating-linear-gradient(45deg, transparent 0 6px, ${t.sunk} 6px 9px)` }} />
+              <div style={{ position: 'absolute', inset: 0, background: `repeating-linear-gradient(45deg, transparent 0 6px, ${t.line} 6px 9px)` }} />
             )}
-            <div style={{ position: 'absolute', left: 0, top: 2, maxWidth: `calc(100% - ${closeW + 4}px)`, boxSizing: 'border-box', overflow: 'hidden', whiteSpace: 'nowrap',
-              display: 'flex', gap: 10, alignItems: 'baseline', pointerEvents: 'none', zIndex: 2, lineHeight: 1.25,
+            {/* the chip and its ×: only the × takes the pointer, the rest lets it through to the plot */}
+            <div style={{ position: 'absolute', left: chipLeft, top: chipTop, maxWidth: `calc(100% - ${chipLeft + 4}px)`, maxHeight: laneH - 1 - chipTop, boxSizing: 'border-box', overflow: 'hidden',
+              display: 'flex', alignItems: 'flex-start', pointerEvents: 'none', zIndex: 3 }}>
+            <div style={{ flex: '0 1 auto', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', whiteSpace: 'nowrap',
+              display: 'flex', gap: 10, alignItems: 'baseline', lineHeight: 1.25,
               background: t.panel + 'CC', borderLeft: `4px solid ${has ? laneColour(t, i) : t.rule}`, padding: '1px 8px 1px 6px' }}>
               <span style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.03em', color: t.fg }}>
                 {meta.label}{meta.units && meta.units !== 'rpm' && !meta.label.endsWith(` ${meta.units}`) ? ` ${meta.units}` : ''}{l.extra ? ` · ${l.extra === 'idle_target' ? 'target' : channelMeta(l.extra, drive).label}` : ''}
@@ -239,16 +248,17 @@ export function Lanes(props: LanesProps) {
             </div>
             {lanes.length > 1 && (
               <button type="button" aria-label={`Remove lane ${meta.label}`} onClick={() => props.onRemove(l.id)}
-                style={{ position: 'absolute', right: 0, top: 0, zIndex: 3, width: closeW, height: closeH, boxSizing: 'border-box', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-end',
-                  background: 'transparent', color: t.fg2, border: 0, fontFamily: FONTS.sans, fontSize: ch.touch ? 24 : 17, lineHeight: 1, fontWeight: 800, cursor: 'pointer', padding: '3px 8px 0 0', touchAction: 'manipulation' }}>×</button>
+                style={{ flexShrink: 0, pointerEvents: 'auto', width: closeW, height: closeH, boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  background: 'transparent', color: t.fg2, border: 0, fontFamily: FONTS.sans, fontSize: ch.touch ? 24 : 17, lineHeight: 1, fontWeight: 800, cursor: 'pointer', padding: 0, touchAction: 'manipulation' }}>×</button>
             )}
+            </div>
           </div>
         );
       })}
 
       {/* events, cursors, pointer handling */}
-      <div data-testid="lanes-overlay" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onWheel={onWheel}
-        style={{ position: 'absolute', left: 0, right: 0, top: 0, height: size.h - AXIS_H, cursor: 'ew-resize', zIndex: 1 }}>
+      <div data-testid="lanes-overlay" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel}
+        style={{ position: 'absolute', left: 0, right: 0, top: 0, height: size.h - AXIS_H, cursor: 'ew-resize', zIndex: 1, touchAction: 'none' }}>
         {inWin.map((e) => {
           const x0 = xOf(e.t0 - model.origin), x1 = xOf(e.t1 - model.origin);
           if (e.kind === 'near_stall' || e.kind === 'stall') {
@@ -259,7 +269,7 @@ export function Lanes(props: LanesProps) {
           return <div key={e.id} title={e.title} style={{ position: 'absolute', left: xOf(e.t - model.origin) - 1, width: 2, top: 0, bottom: 0, background: evColour(e), opacity: 0.6 }} />;
         })}
         {inWin.filter((e) => e.kind === 'near_stall' || e.kind === 'stall').map((e) => (
-          <span key={e.id + 'l'} style={{ position: 'absolute', left: xOf(e.t0 - model.origin) - 4, top: laneH + 2, transform: 'translateX(-100%)', fontSize: TYPE.tiny, fontWeight: 800, color: evColour(e), background: t.panel + 'CC', padding: '0 3px', whiteSpace: 'nowrap' }}>
+          <span key={e.id + 'l'} style={{ position: 'absolute', left: xOf(e.t0 - model.origin) - 4, top: laneH + 2, transform: 'translateX(-100%)', fontSize: TYPE.label, fontWeight: 800, color: evColour(e), background: t.panel + 'CC', padding: '0 3px', whiteSpace: 'nowrap' }}>
             {e.kind === 'stall' ? 'stall' : `dip ${num(e.value)}`}
           </span>
         ))}

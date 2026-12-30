@@ -16,8 +16,9 @@ export function VerifiedMark({ verified, size = 9, ink, okColor, unvColor }: {
     return <span role="img" aria-label="verified" title="address verified" data-mark="verified"
       style={{ ...base, width: size, height: size, background: ink ?? okColor }} />;
   }
-  // Hollow box, the same outer size as before (s + 2); the line gets heavier on the big tiles.
-  const s = Math.round(size * 0.78) + 2;
+  // Hollow box, a little smaller than the filled one; its line is inside the size (border-box) and gets
+  // heavier on the big tiles.
+  const s = Math.round(size * 0.78);
   const line = size >= 16 ? 2 : 1;
   return <span role="img" aria-label="unverified" title="address unverified" data-mark="unverified"
     style={{ ...base, boxSizing: 'border-box', width: s, height: s, border: `${line}px solid ${ink ?? unvColor}` }} />;

@@ -5,7 +5,8 @@
  * with the session min / max ticks (the rpm tile's meter takes the tach's
  * colour), the last 60 s, and min / max in the footer.
  * Same alarm language as F1: warn = yellow fill + triangle, alarm = red +
- * octagon, stale = hatched "---".
+ * octagon, stale = hatched "---" (the hatch also lies over a warning's or an
+ * alarm's fill, so a stale tile never looks live).
  */
 import { memo } from 'react';
 import { alarmLevel, alarmUnacked, useSession } from '../../core/session';
@@ -58,7 +59,7 @@ export const BigTile = memo(function BigTile({ name }: { name: string }) {
       style={{
         ...panelStyle(t, { level, cut: CUT }),
         display: 'flex', flexDirection: 'column', overflow: 'hidden',
-        ...(level === 0 && stale ? { background: hatch(t.panel, t.sunk) } : {}),
+        ...(stale ? { background: level === 0 ? hatch(t.panel, t.sunk) : `${hatch('transparent', 'rgba(0,0,0,0.22)')}, ${c.bg}` } : {}),
       }}
     >
       <div style={{
@@ -81,8 +82,10 @@ export const BigTile = memo(function BigTile({ name }: { name: string }) {
       {!flag && (
         <div style={{ position: 'relative', margin: '6px 14px 10px', flexShrink: 0 }}>
           <Meter t={t} frac={stale ? null : frac(st!.value)} zero={zero} level={level} stale={stale} height={METER_H} color={meterColour} />
+          {/* taller and greyer than the fill and the zero mark, so they read as the session's limits */}
           {st && !stale && [st.min, st.max].map((v, i) => frac(v) >= 0 && (
-            <div key={i} aria-hidden style={{ position: 'absolute', left: `calc(${frac(v) * 100}% - 1.5px)`, top: -5, bottom: -5, width: 3, background: ink }} />
+            <div key={i} aria-hidden style={{ position: 'absolute', left: `calc(${frac(v) * 100}% - 1.5px)`, top: -7, bottom: -7, width: 3, background: t.fg2,
+              boxShadow: level ? `0 0 0 1px ${ink}` : undefined }} />
           ))}
         </div>
       )}

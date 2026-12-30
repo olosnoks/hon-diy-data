@@ -1,10 +1,15 @@
 /**
- * Small controls shared by F7 Bytes and F8 Setup: buttons, cards, tabs,
- * inputs and the progress block. They wear the shared look of ui/kit (the
+ * Small controls shared by F7 Bytes and F8 Setup: buttons, cards, inputs
+ * and the progress block. They wear the shared look of ui/kit (the
  * Map view's): a card is a panel with a hairline and an accent rail, a button
- * is the kit's button, and every button, tab, input, select and checkbox row
- * is at least useChrome().hit high (52 for a finger, 36 with a mouse). Only
+ * is the kit's button, and every button, input, select and checkbox row is
+ * at least useChrome().hit high (52 for a finger, 36 with a mouse). Only
  * theme tokens are used, so Dracula and Darker both work.
+ *
+ * A button that is switched on (`active`) fills with the text colour, not the
+ * accent: the accent fill is kept for the one primary action beside it.
+ * A card's title is in capitals unless `plainTitle` says it carries data
+ * (a map hash, a script's name) that must be read as written.
  *
  * The theme comes from ThemeContext; the screens wrap themselves in
  * <ThemeContext.Provider value={theme}>.
@@ -26,7 +31,9 @@ export function Button(props: {
   const t = useTheme();
   const ch = useChrome();
   const { kind = 'normal', disabled, active } = props;
-  const ink = kind === 'danger' ? t.onAlarm : kind === 'primary' || active ? t.onAccent : t.fg;
+  // switched on, and not a primary or danger button: text-colour fill, so it cannot be taken for the primary action
+  const on = !!active && kind === 'normal';
+  const ink = kind === 'danger' ? t.onAlarm : kind === 'primary' ? t.onAccent : on ? t.bg : t.fg;
   return (
     <button
       type={props.type ?? 'button'}
@@ -37,24 +44,28 @@ export function Button(props: {
       aria-pressed={active}
       data-testid={props.testId}
       style={{
-        ...btnStyle(t, { hit: ch.hit, primary: kind === 'primary', danger: kind === 'danger', pressed: active, disabled }),
+        ...btnStyle(t, { hit: ch.hit, primary: kind === 'primary', danger: kind === 'danger', disabled }),
+        ...(on ? { background: t.fg, color: t.bg, borderColor: t.fg } : {}),
         borderRadius: 0, ...props.style,
       }}
     >
-      {props.hotkey && <span style={{ ...mono, fontSize: TYPE.tiny, fontWeight: 700, border: `1px solid ${ink}`, padding: '0 4px' }}>{props.hotkey}</span>}
+      {props.hotkey && !ch.touch && <span style={{ ...mono, fontSize: TYPE.tiny, fontWeight: 700, border: `1px solid ${ink}`, padding: '0 4px' }}>{props.hotkey}</span>}
       {props.children}
     </button>
   );
 }
 
-export function Card(props: { title?: ReactNode; right?: ReactNode; children: ReactNode; style?: CSSProperties; bodyStyle?: CSSProperties }) {
+export function Card(props: { title?: ReactNode; right?: ReactNode; children: ReactNode; style?: CSSProperties; bodyStyle?: CSSProperties;
+  /** The title carries data: show it as written, not in capitals. */
+  plainTitle?: boolean }) {
   const t = useTheme();
   const ch = useChrome();
   return (
     <section style={{ ...panelStyle(t, { cut: false }), background: panelFill(t), display: 'flex', flexDirection: 'column', ...props.style }}>
       {(props.title || props.right) && (
         <header style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', flexShrink: 0, borderBottom: `1px solid ${t.line}` }}>
-          <h3 style={{ margin: 0, fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase', flex: 1, minWidth: 0 }}>{props.title}</h3>
+          <h3 style={{ margin: 0, fontSize: TYPE.label, fontWeight: 800, flex: 1, minWidth: 0,
+            overflowWrap: 'anywhere', letterSpacing: props.plainTitle ? undefined : '0.07em', textTransform: props.plainTitle ? 'none' : 'uppercase' }}>{props.title}</h3>
           {props.right}
         </header>
       )}
@@ -63,33 +74,10 @@ export function Card(props: { title?: ReactNode; right?: ReactNode; children: Re
   );
 }
 
-export function Tabs<K extends string>(props: { items: readonly (readonly [K, string])[]; value: K; onChange: (k: K) => void; label: string }) {
-  const t = useTheme();
-  const ch = useChrome();
-  return (
-    <div role="tablist" aria-label={props.label} style={{ display: 'flex', flexWrap: 'wrap', rowGap: 4, paddingBottom: 4, borderBottom: `1px solid ${t.line}` }}>
-      {props.items.map(([k, text], i) => {
-        const on = k === props.value;
-        return (
-          <button
-            key={k}
-            role="tab"
-            aria-selected={on}
-            onClick={() => props.onChange(k)}
-            style={{ ...btnStyle(t, { hit: ch.hit, pressed: on }), borderRadius: 0, ...(i === 0 ? {} : { marginLeft: -2 }) }}
-          >
-            {text}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 /** Style of an input, select or text area: sunk into the panel, 36 high unless `extra` says more (the controls below pass the finger height). */
 export function inputStyle(t: Theme, extra: CSSProperties = {}): CSSProperties {
   return {
-    background: t.bg, color: t.fg, border: `2px solid ${t.rule}`, borderRadius: 0, padding: '6px 10px', fontSize: 14,
+    background: t.bg, color: t.fg, border: `2px solid ${t.rule}`, borderRadius: 0, padding: '6px 8px', fontSize: 14,
     fontFamily: FONTS.sans, fontWeight: 600, minHeight: 36, boxSizing: 'border-box', ...extra,
   };
 }
