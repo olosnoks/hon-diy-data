@@ -9,6 +9,25 @@ against the simulators and the host builds of the firmware cores.
 
 ## Unreleased
 
+### Version 0.4.0
+
+- **Every screen has the Map view's look**: dark panels with an accent rail, big figures with a thin bar under them, a
+  value that fills with its warning or alarm colour, and buttons, tabs and rows a finger can hit on the 1280 x 720
+  radio. With a mouse the laptop keeps its density and its keys. The screen's edge glows with the worst alarm on every
+  screen.
+- **F1 Live**: a header band with rpm, speed, gear, coolant and volts; each sensor tile has a bar for where the value
+  sits in its range; "Other ECU data" opens from a button.
+- **F5 Power: Earlier drives…** opens the same drive list as Replay (date, length, notes, search, every day on file),
+  so an old drive's pulls can be looked at on the radio.
+- **F6 GPS**: the map fills the screen and the panels float over it; they can be hidden.
+- **F2 Drive, gauges**: the MARK pad lists the last three marks of the drive being recorded; the launch margin stays
+  quiet with the engine off.
+- **F4 Replay**: a finger-high scrubber on touch; the map's arrow points the way the car was going.
+- The top bar is taller on touch and hides the F-key labels there.
+- Checked in Chrome on a PC at 1280 x 720 (touch) and 1366 x 768 (mouse), both themes, with the simulator; 1510 web
+  tests pass. Not run on the radio yet. Alarm and stall states, and real saved drives in the Power list, were not seen
+  on screen.
+
 ### Version 0.3.0
 
 - **Offline maps, one file per US state** (F8 Setup → Map): a list of all 50 states with their sizes, each with a
