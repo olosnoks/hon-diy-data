@@ -74,7 +74,7 @@ export function UnknownView(props: { store: NotesStore; scanner: MemoryScanner; 
         </table>
       </Panel>
       <Panel t={t} label={current ? `${current.key} · ${current.name}` : undefined} bodyStyle={{ padding: 10, overflow: 'auto' }}
-        title={current ? <span style={{ ...mono, textTransform: 'none', letterSpacing: 0 }}>{`${current.key} · ${current.name}`}</span> : 'Notes'}>
+        title={current ? <span title={`${current.key} · ${current.name}`} style={{ ...mono, textTransform: 'none', letterSpacing: 0, display: 'inline-block', maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'bottom' }}>{`${current.key} · ${current.name}`}</span> : 'Notes'}>
         {current ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: ch.gap }}>
             <Note style={{ color: t.fg, fontSize: TYPE.label, margin: 0, padding: '6px 10px', background: t.sunk, borderLeft: `4px solid ${confColor(current.confidence)}` }}>{current.what}</Note>

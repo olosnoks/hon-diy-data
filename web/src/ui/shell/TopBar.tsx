@@ -4,8 +4,9 @@
  * alone, larger), then the always-on status as small sunk pills: ECU link
  * and read rate, REC, stall catcher, drives to send, CYD black box. On the
  * right the theme toggle (◐ F9; on touch the half disc alone) and the accent MARK button (Space), wider on
- * touch. The bar is useChrome().topH high; the status drops detail until it
- * fits (FIT_LEVELS).
+ * touch. The bar is useChrome().topH high; tabs, pills and MARK are kept
+ * tight so the ECU read rate fits at 1280 touch and 1366 with a mouse; the
+ * status drops detail until it fits (FIT_LEVELS).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { isNativeApp } from '../../platform/native';
@@ -111,7 +112,7 @@ const chipBtn: CSSProperties = {
 /** A small sunk pill; `fill` (the alarm colour) takes the place of the sunk fill. */
 function pill(t: Theme, touch: boolean, fill?: string): CSSProperties {
   return {
-    display: 'flex', alignItems: 'center', gap: 6, boxSizing: 'border-box', height: touch ? 34 : 26, padding: touch ? '0 10px' : '0 8px',
+    display: 'flex', alignItems: 'center', gap: 6, boxSizing: 'border-box', height: touch ? 34 : 26, padding: touch ? '0 8px' : '0 6px',
     background: fill ?? t.sunk, border: `1px solid ${fill ?? t.line}`, borderRadius: 3, whiteSpace: 'nowrap',
     fontSize: TYPE.label, lineHeight: 1,
   };
@@ -133,6 +134,7 @@ function ChipBody({ c, t, touch }: { c: Chip; t: Theme; touch: boolean }) {
  * ◐ F9: the theme toggle, a tap target for the head unit. On touch there is no
  * F9 keycap (the radio has no such key) and the half disc is drawn, whole and
  * centred, since the radio's font cuts the ◐ glyph; the label and title carry the words.
+ * With a mouse the ◐ glyph gets a full line's height so it is not cut.
  */
 function ThemeButton({ t, narrow, hit, touch }: { t: Theme; narrow: boolean; hit: number; touch: boolean }) {
   const name = t.name === 'dracula' ? 'Dracula' : 'Darker';
@@ -148,7 +150,7 @@ function ThemeButton({ t, narrow, hit, touch }: { t: Theme; narrow: boolean; hit
         </svg>
       ) : (
         <>
-          <span aria-hidden style={{ fontSize: hit >= 48 ? 20 : 14, lineHeight: 1 }}>◐</span>
+          <span aria-hidden style={{ fontSize: 15, lineHeight: '20px' }}>◐</span>
           <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, border: `1px solid ${t.rule}`, borderRadius: 2, padding: '0 4px', color: t.fg2 }}>F9</span>
         </>
       )}
@@ -186,7 +188,7 @@ export function TopBar() {
   const c = cydChip(cyd, t);
   const st = stallText(stall, narrow || fit >= 1);
   const elapsed = rec.active && rec.startedUnixMs !== null ? (now - rec.startedUnixMs) / 1000 : 0;
-  const side = narrow ? '0 8px' : '0 12px';
+  const side = narrow ? '0 8px' : '0 10px';
 
   return (
     <header
@@ -211,7 +213,7 @@ export function TopBar() {
               onClick={() => setScreen(s.id)}
               style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: narrow ? 3 : 5, boxSizing: 'border-box',
-                padding: touch ? (narrow ? '0 8px' : '0 13px') : narrow ? '0 6px' : '0 10px', border: 0,
+                padding: touch ? (narrow ? '0 8px' : '0 10px') : narrow ? '0 6px' : '0 8px', border: 0,
                 borderRight: `1px solid ${t.line}`, cursor: 'pointer', minWidth: Math.max(44, ch.hit), fontFamily: FONTS.sans,
                 background: on ? t.accent : 'transparent', color: on ? t.onAccent : t.fg, touchAction: 'manipulation',
               }}
@@ -224,7 +226,7 @@ export function TopBar() {
         })}
       </nav>
       <div style={{ flexGrow: 1 }} />
-      <div ref={statusRef} data-fit={fit} style={{ display: 'flex', alignItems: 'center', gap: narrow ? 6 : 8, padding: narrow ? '0 6px' : '0 10px', minWidth: 0, overflow: 'hidden' }}>
+      <div ref={statusRef} data-fit={fit} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: narrow ? '0 6px' : '0 8px', minWidth: 0, overflow: 'hidden' }}>
         <button type="button" title="Connection (F8 Setup)" onClick={() => setScreen('setup')} style={chipBtn} data-testid="status-ecu">
           <ChipBody c={e} t={t} touch={touch} />
         </button>
@@ -275,7 +277,7 @@ export function TopBar() {
         onClick={() => useSession.getState().mark()}
         style={{
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, border: 0, flexShrink: 0, fontFamily: FONTS.sans,
-          background: t.accent, color: t.onAccent, padding: touch ? '0 18px' : narrow ? '0 8px' : '0 12px', minWidth: touch ? (narrow ? 96 : 128) : undefined,
+          background: t.accent, color: t.onAccent, padding: touch ? '0 14px' : narrow ? '0 8px' : '0 10px', minWidth: touch ? (narrow ? 96 : 104) : undefined,
           cursor: 'pointer', fontSize: touch ? 17 : TYPE.label, fontWeight: 800, letterSpacing: '0.04em', touchAction: 'manipulation',
         }}
       >

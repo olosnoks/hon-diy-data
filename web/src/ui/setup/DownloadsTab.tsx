@@ -8,7 +8,7 @@
  * is newer than what's running, and in the Android app the Update now button
  * downloads and installs it here, with a bar that fills as it downloads.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { getAppUpdater, type AppUpdater, type UpdateEvent } from '../../platform/nativeupdate';
 import { FONTS } from '../theme';
 import { Btn, btnStyle, Meter, Panel, panelStyle, TYPE, useChrome } from '../kit';
@@ -126,7 +126,8 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; u
   const update = release ? isNewer(latest, props.running) : false;
   const sums = release?.assets.find((a) => a.name === 'SHA256SUMS');
   const flash = release?.assets.find((a) => a.name === 'FLASH-handheld.txt');
-  const link = { color: t.accent, fontWeight: 700 } as const;
+  // a link in a note: as high as a button on touch, so a finger can hit it
+  const link: CSSProperties = { color: t.accent, fontWeight: 700, display: ch.touch ? 'inline-flex' : undefined, alignItems: ch.touch ? 'center' : undefined, minHeight: ch.touch ? ch.hit : undefined };
   const apk = downloads.find((d) => d.key === 'android');
   const startUpdate = () => {
     if (!updater || !apk || updating) return;
@@ -139,13 +140,14 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; u
   };
 
   // the bar under Update now: how much is down, full while Android checks and installs, red when it failed
-  const frac = !progress ? null : progress.kind === 'progress' ? (progress.total > 0 ? progress.done / progress.total : null)
+  const frac = !progress ? null : progress.kind === 'progress' ? (progress.total > 0 ? progress.done / progress.total : 0)
     : progress.kind === 'error' || progress.state !== 'downloading' ? 1 : 0;
   const num = { fontFamily: FONTS.mono, fontWeight: 800, letterSpacing: '-0.02em' } as const;
 
   return (
-    <Panel t={t}
-      title={release ? `Downloads · ${(release.name ?? '').replace(/^hondalog\b/i, 'SkonData') || `SkonData ${latest}`}` : 'Downloads'}
+    <Panel t={t} label="Downloads"
+      // the title may wrap: a long release name must not push Check again off a narrow screen
+      title={<span style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{release ? `Downloads · ${(release.name ?? '').replace(/^hondalog\b/i, 'SkonData') || `SkonData ${latest}`}` : 'Downloads'}</span>}
       right={<Btn t={t} onClick={load} disabled={state === 'loading'} testId="downloads-refresh">{state === 'loading' ? 'Checking…' : 'Check again'}</Btn>}
       style={{ maxWidth: 1100 }} bodyStyle={{ padding: `${ch.pad}px 12px 12px` }}
     >
@@ -159,7 +161,7 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; u
       </div>
 
       {updater && apk && (
-        <div data-testid="downloads-inapp" style={{ ...panelStyle(t, { rail: update ? t.accent : t.line, cut: false }), marginBottom: ch.gap + 2 }}>
+        <div data-testid="downloads-inapp" style={{ ...panelStyle(t, { rail: update ? t.accent : t.rule, cut: false }), marginBottom: ch.gap + 2 }}>
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: `${ch.pad}px 12px` }}>
             <Btn t={t} primary={update} disabled={updating} onClick={startUpdate} testId="downloads-update-now">
               {updating ? 'Updating…' : update ? `Update to ${latest} now` : `Install ${latest} again`}
@@ -168,7 +170,7 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; u
               {progress ? updateText(progress) : `Downloads ${apk.asset.name} (${sizeText(apk.asset.size)}) and installs it here. The drives and settings stay.`}
             </span>
           </div>
-          <Meter t={t} frac={frac} color={progress?.kind === 'error' ? t.alarm : undefined} />
+          {progress && <Meter t={t} frac={frac} color={progress.kind === 'error' ? t.alarm : undefined} />}
         </div>
       )}
 
@@ -179,7 +181,7 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; u
             return (
               <div key={d.key} role="row" data-here={here || undefined}
                 style={{ ...panelStyle(t, { rail: here ? t.accent : t.line, cut: false }), display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 4, padding: '6px 10px 6px 12px' }}>
-                <span role="cell" style={{ flex: '0 0 250px', maxWidth: '100%', fontWeight: 800, fontSize: TYPE.title, whiteSpace: 'nowrap' }}>
+                <span role="cell" style={{ flex: '0 0 auto', minWidth: 250, maxWidth: '100%', fontWeight: 800, fontSize: TYPE.title, whiteSpace: 'nowrap' }}>
                   {d.label}{here && <span style={{ marginLeft: 8, fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.05em', background: t.accent, color: t.onAccent, padding: '1px 6px', verticalAlign: 'middle' }}>THIS DEVICE</span>}
                 </span>
                 <span role="cell" style={{ flex: '1 1 260px', fontSize: TYPE.label, color: t.fg2, minWidth: 0 }}>

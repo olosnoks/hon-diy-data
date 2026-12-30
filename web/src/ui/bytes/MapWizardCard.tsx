@@ -74,7 +74,7 @@ export function MapWizardCard(props: { scanner: MemoryScanner; map: ParsedMap | 
             <li key={name} aria-current={on ? 'step' : undefined}
               style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, paddingBottom: 5, borderBottom: `4px solid ${done ? t.ok : on ? t.accent : t.line}` }}>
               <span style={{ ...mono, width: 28, height: 28, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: TYPE.label, fontWeight: 800,
-                background: done ? t.ok : on ? t.accent : t.sunk, color: done ? t.panel : on ? t.onAccent : t.fg2, border: `1px solid ${done ? t.ok : on ? t.accent : t.line}`, boxSizing: 'border-box' }}>
+                background: done ? t.ok : on ? t.accent : t.bg, color: done ? t.panel : on ? t.onAccent : t.fg2, border: `1px solid ${done ? t.ok : on ? t.accent : t.line}`, boxSizing: 'border-box' }}>
                 {done ? '✓' : i + 1}
               </span>
               <span style={{ fontSize: on ? TYPE.body : TYPE.label, fontWeight: on ? 800 : 700, color: done || on ? t.fg : t.fg2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
@@ -82,11 +82,11 @@ export function MapWizardCard(props: { scanner: MemoryScanner; map: ParsedMap | 
           );
         })}
       </ol>
-      <div data-testid="wizard-box" style={{ ...panelStyle(t), padding: '10px 18px 12px 14px', flexShrink: 0, position: 'relative' }}>
+      <div data-testid="wizard-box" style={{ ...panelStyle(t), background: t.bg, padding: '10px 18px 12px 14px', flexShrink: 0, position: 'relative' }}>
         <div data-testid="wizard-title" style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-0.01em', lineHeight: 1.15, paddingRight: w.busy !== null ? 180 : 0 }}>{w.title}</div>
         <div style={{ fontSize: TYPE.body, fontWeight: 600, marginTop: 4, lineHeight: 1.35, maxHeight: 62, overflow: 'hidden', color: t.fg }}>{w.body}</div>
         {w.busy !== null && (
-          <div aria-label="Progress" style={{ position: 'absolute', right: 18, top: 16, width: 160, height: 8, background: t.line }}>
+          <div aria-label="Progress" style={{ position: 'absolute', right: 18, top: 16, width: 160, height: 8, background: t.line, boxShadow: `0 0 0 1px ${t.rule}` }}>
             <div style={{ position: 'absolute', inset: 0, width: `${Math.round(w.busy * 100)}%`, background: t.accent }} />
           </div>
         )}
@@ -114,7 +114,7 @@ export function MapWizardCard(props: { scanner: MemoryScanner; map: ParsedMap | 
                 style={row(c.addr === sel, COLS)}>
                 <span style={{ ...cell, fontWeight: 800 }}>0x{hex2(c.addr)}</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                  <span style={{ flex: '0 1 210px', height: 8, background: t.line, position: 'relative' }}>
+                  <span style={{ flex: '0 1 210px', height: 8, background: t.line, boxShadow: `0 0 0 1px ${t.rule}`, position: 'relative' }}>
                     <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.round(Math.min(1, Math.max(0, c.score)) * 100)}%`, background: t.accent }} />
                   </span>
                   <span style={cell}>{c.score.toFixed(2)}</span>

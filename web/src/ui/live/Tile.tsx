@@ -6,8 +6,9 @@
  * for the trims), the sparkline with session min / max, and a one-line note.
  * Alarm states use shape and colour: warn = the tile fills yellow, with a
  * triangle; alarm = the tile fills red, with an octagon (blinks until
- * acknowledged with Esc); stale or missing = hatched, "---", empty bar.
- * No text is under 12 px, however crowded the group is.
+ * acknowledged with Esc); stale or missing = hatched (over the alarm colour
+ * too), "---", empty bar. The label, the units and the note are 13.5 px or
+ * more; only a crowded group (scale under 1) draws them at 12, never less.
  *
  * The sizes come from layout.ts (tileMetrics), the same numbers fitTiles
  * fits with. If a tile still gets less height than it needs, the sparkline
@@ -44,6 +45,8 @@ export const Tile = memo(function Tile({ def, wrapLabel = false }: { def: TileDe
   const small = m.small;
   /** Small text: grows half as fast as the tile and never goes under 12 px. */
   const sm = (px: number) => Math.max(TYPE.tiny, px * small);
+  /** The units are read with the value: the label's floor (13.5, or 12 in a crowded group). */
+  const unitPx = Math.max(scale < 1 ? TYPE.tiny : TYPE.label, 12 * small);
 
   const derived = def.display !== undefined;
   const missing = derived ? shown === null : !st;
@@ -69,7 +72,8 @@ export const Tile = memo(function Tile({ def, wrapLabel = false }: { def: TileDe
       data-stale={stale || undefined}
       style={{
         ...panelStyle(t, { level, cut: false, rail: !level && stale ? t.line : undefined }),
-        ...(!level && stale ? { background: hatch(t.panel, t.sunk) } : {}),
+        // stale is hatched whatever the level: over an alarm fill the hatch is a darker stripe of that colour
+        ...(stale ? { background: level ? `${hatch('transparent', 'rgba(0,0,0,0.2)')}, ${c.bg}` : hatch(t.panel, t.sunk) } : {}),
         padding: compact ? '2px 6px 3px 6px' : '4px 8px 5px 7px', display: 'flex', flexDirection: 'column', gap: compact ? 0 : 2, overflow: 'hidden',
       }}
     >
@@ -80,7 +84,7 @@ export const Tile = memo(function Tile({ def, wrapLabel = false }: { def: TileDe
           color: c.ink2, flexShrink: 0, whiteSpace: wrapLabel ? 'normal' : 'nowrap', overflow: 'hidden',
         }}
       >
-        <VerifiedMark verified={verified} size={scale < 1 ? 6 : Math.round(9 * Math.max(1, small))} okColor={t.ok} unvColor={t.unverified}
+        <VerifiedMark verified={verified} size={scale < 1 ? 8 : Math.round(9 * Math.max(1, small))} okColor={t.ok} unvColor={t.unverified}
           ink={level ? c.ink : undefined} />
         {/* the whole width is the label's; two lines at most where the row has the room, then it is cut with "…" */}
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: '1 1 0', minWidth: 0,
@@ -92,7 +96,7 @@ export const Tile = memo(function Tile({ def, wrapLabel = false }: { def: TileDe
           style={{ fontFamily: FONTS.mono, fontSize: m.value, fontWeight: 800, letterSpacing: '-0.03em', lineHeight: `${m.valueLine}px`, whiteSpace: 'nowrap' }}>
           {text}
         </span>
-        {unit && !stale && <span style={{ fontSize: sm(12), lineHeight: 1.15, fontWeight: 700, color: c.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{unit}</span>}
+        {unit && !stale && <span style={{ fontSize: unitPx, lineHeight: 1.15, fontWeight: 700, color: c.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{unit}</span>}
       </div>
       {spec && (
         <div style={{ flexShrink: 0, marginTop: 2 }}>
@@ -103,7 +107,7 @@ export const Tile = memo(function Tile({ def, wrapLabel = false }: { def: TileDe
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, flex: `1 1 ${m.spark}px`, minHeight: 0 }}>
           {/* the sparkline takes the height the tile has left, and is the first to give way in a tile that is short */}
           <div style={{ flexGrow: 1, minWidth: 0, alignSelf: 'stretch', position: 'relative' }}>
-            {!stale && <Sparkline fill history={history} height={compact ? 8 : 14} color={level ? c.ink : t.accent} flag={st ? isFlag(st.spec) : false} />}
+            {!stale && <Sparkline fill history={history} height={m.spark} color={level ? c.ink : t.accent} flag={st ? isFlag(st.spec) : false} />}
           </div>
           {showMinMax && (
             <span style={{ fontFamily: FONTS.mono, fontSize: sm(11), lineHeight: 1, fontWeight: 600, color: c.ink2, whiteSpace: 'nowrap' }}

@@ -8,6 +8,11 @@
  * screen's "show on the map" / "open in Power", stops following; "Live" in
  * the drive list starts it again. With nothing recording they start on the
  * drive open in Replay, else the newest whole drive.
+ *
+ * A change of the drive list (Keep, Delete or Import in a drive picker) reads
+ * the list again but leaves the drive on screen alone: it is loaded again
+ * only when it left the list (the next one opens) or when its own entry
+ * changed on file (an import over it, the drive still being recorded).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DriveInfo, LoadedDrive } from '../../core/types';
@@ -50,6 +55,10 @@ export function useDrive(want: string | null = null, refreshS = LIVE_REFRESH_S):
   const [picked, setPicked] = useState(want !== null);       // opened from another screen's request: not following
   const [tick, setTick] = useState(0);
   const shown = useRef<string | null>(null);
+  const nameNow = useRef<string | null>(null);
+  nameNow.current = name;
+  /** the open drive's entry in the list as last seen, to tell when the drive itself changed on file */
+  const onFile = useRef<{ name: string; sig: string } | null>(null);
   const live = !picked && recording !== null;
 
   useEffect(() => {
@@ -57,12 +66,21 @@ export function useDrive(want: string | null = null, refreshS = LIVE_REFRESH_S):
     source.listDrives().then((list) => {
       if (!alive) return;
       setDrives(list);
-      setName((cur) => {
+      const pick = (cur: string | null): string | null => {
         if (cur && list.some((d) => d.name === cur)) return cur;
         const replay = useSession.getState().replayDrive;
         if (replay && list.some((d) => d.name === replay)) return replay;
         return newestDrive(list);
-      });
+      };
+      setName(pick);
+      // the list changed, the open drive did not: no reload. Only when its own entry is another one now.
+      const shownNow = pick(nameNow.current);
+      const info = shownNow ? list.find((d) => d.name === shownNow) : undefined;
+      if (shownNow && info) {
+        const sig = `${info.id}|${info.startedUnix}|${info.rows}|${info.durationS}`;
+        if (onFile.current?.name === shownNow && onFile.current.sig !== sig) setTick((n) => n + 1);
+        onFile.current = { name: shownNow, sig };
+      }
     }).catch((e: unknown) => alive && setError(String(e)));
     return () => { alive = false; };
   }, [source, version]);
@@ -95,7 +113,7 @@ export function useDrive(want: string | null = null, refreshS = LIVE_REFRESH_S):
         }
       });
     return () => { alive = false; if (timer) clearTimeout(timer); };
-  }, [source, name, version, tick, live, recording, refreshS]);
+  }, [source, name, tick, live, recording, refreshS]);
 
   const open = useCallback((n: string) => { setPicked(true); setName(n); }, []);
   const follow = useCallback(() => setPicked(false), []);

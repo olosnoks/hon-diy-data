@@ -2,12 +2,12 @@
  * F2 Drive, two layouts: the full-screen map with the numbers over it (Hud.tsx),
  * and the gauges here: big numbers for the road (screens/drive.py). Six huge readouts,
  * rpm vs idle target and the launch margin under them; on the right (340 px) the
- * "Map view" button (a kit button, as high as a finger needs), the trouble codes
+ * "Map view" button (a kit button with an accent outline, as high as a finger needs), the trouble codes
  * and the MARK pad. Gaps and padding come from the kit's useChrome().
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { FONTS } from '../theme';
-import { btnStyle, useChrome } from '../kit';
+import { btnStyle, setMapViewShowing, useChrome } from '../kit';
 import { useTheme } from '../shell/useTheme';
 import { IdleTargetBar, LaunchMarginBar } from './Bars';
 import { BigTile } from './BigTile';
@@ -31,6 +31,11 @@ function savedLayout(): DriveLayout {
 export default function DriveScreen() {
   const [layout, setLayout] = useState<DriveLayout>(savedLayout);
   useEffect(recordTrail, []);
+  // the kit's edge glow stays off while the Map view (which has its own) is up
+  useLayoutEffect(() => {
+    setMapViewShowing(layout === 'map');
+    return () => setMapViewShowing(false);
+  }, [layout]);
   const pick = (l: DriveLayout) => {
     setLayout(l);
     try { localStorage.setItem(LAYOUT_KEY, l); } catch { /* storage full */ }
@@ -54,7 +59,7 @@ function Gauges({ onMap }: { onMap(): void }) {
       </div>
       <div style={{ width: SIDE_W, flexShrink: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: ch.gap }}>
         <button type="button" data-testid="drive-map" onClick={onMap}
-          style={{ ...btnStyle(t, { hit: ch.hit }), width: '100%', flexShrink: 0, borderLeft: `4px solid ${t.accent}` }}>
+          style={{ ...btnStyle(t, { hit: ch.hit }), width: '100%', flexShrink: 0, border: `2px solid ${t.accent}`, borderLeft: `4px solid ${t.accent}` }}>
           ◈ Map view
         </button>
         <CodesCard />

@@ -4,8 +4,10 @@
  * baseline to compare with) and the pull trace (rpm, speed, TPS, MAP in time).
  *
  * Drawn for the radio in sunlight (0.4.0): series lines 2.5 px or more, axis
- * figures at 13 px mono and axis labels at 13.5, a hairline grid in t.line,
- * a soft fill under the hp curve. The legend's text size is set in UPlotChart.
+ * figures at 13 px mono and axis labels at 14 (whole pixels: uPlot scales an
+ * axis font for the screen's pixel ratio only when its size is a whole
+ * number), a hairline grid in t.line, a soft fill under the hp curve. The
+ * legend's text size is set in UPlotChart.
  */
 import type uPlot from 'uplot';
 import { FONTS, type Theme } from '../theme';
@@ -37,7 +39,7 @@ function softFill(colour: string, top = 0.26): (u: uPlot) => CanvasGradient | st
 
 function axis(t: Theme, extra: Partial<uPlot.Axis>): uPlot.Axis {
   return {
-    stroke: t.fg, font: `600 13px ${FONTS.mono}`, labelFont: `700 13.5px ${FONTS.sans}`, labelSize: 28, gap: 6,
+    stroke: t.fg, font: `600 13px ${FONTS.mono}`, labelFont: `700 14px ${FONTS.sans}`, labelSize: 28, gap: 6,
     grid: { stroke: t.line, width: 1 }, ticks: { stroke: t.line, width: 1, size: 6 }, ...extra,
   };
 }

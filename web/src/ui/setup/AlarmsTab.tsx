@@ -108,7 +108,7 @@ export function AlarmsTab(props: { source: AlarmSource | null; mapText: string }
 
   const row: CSSProperties = { display: 'flex', gap: 12, alignItems: 'center', minHeight: ch.hit, boxSizing: 'border-box', padding: '4px 12px', fontSize: TYPE.body };
   const num: CSSProperties = { ...mono, fontWeight: 700, letterSpacing: '-0.02em', whiteSpace: 'nowrap' };
-  const cell: CSSProperties = { height: ch.hit, padding: '4px 8px', boxSizing: 'border-box' };
+  const cell: CSSProperties = { height: ch.touch ? ch.hit : 30, padding: '4px 8px', boxSizing: 'border-box' };   // nothing to press in a rule row: dense with a mouse
   const head: CSSProperties = { padding: '4px 8px 6px', fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', color: t.fg2, borderBottom: `1px solid ${t.rule}` };
   const tag: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 9px', fontSize: TYPE.label, fontWeight: 800, whiteSpace: 'nowrap' };
   const stripe = (e: AlarmLogRow) => (e.kind === 'cleared' ? t.ok : e.kind === 'acknowledged' ? t.comment : e.severity === 'critical' ? t.alarm : t.warn);
@@ -157,7 +157,7 @@ export function AlarmsTab(props: { source: AlarmSource | null; mapText: string }
                       <td style={{ ...cell, ...mono, fontSize: TYPE.body, fontWeight: 800, borderLeft: `5px solid ${raised ? c.bg : 'transparent'}` }}>{a.name}</td>
                       <td style={{ ...cell, ...mono, fontWeight: 600 }}>{ruleText(a)}</td>
                       <td style={cell}>
-                        <span style={{ ...tag, background: c.bg, color: c.ink }}>
+                        <span style={{ ...tag, padding: '0 7px', border: `2px solid ${c.bg}`, ...(raised ? { background: c.bg, color: c.ink } : { color: t.fg }) }}>
                           <span aria-hidden style={{ fontSize: TYPE.body, lineHeight: 1 }}>{shapeOf(level)}</span>{level === 2 ? 'alarm' : 'warn'}
                         </span>
                       </td>

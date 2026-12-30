@@ -7,13 +7,19 @@
  *
  * The colour picker and the tiles switch float over the map as one compact
  * glass row at the top, to the right of MapView's zoom buttons; the colour
- * scale is one thin line at the bottom. The map here is small (about
- * 310 x 320 on the radio), so these stay 34 px high even on touch and the
- * track keeps the room.
+ * scale is one thin line at the bottom. With a mouse the row is 34 px high and
+ * starts with the words "GPS · coloured by"; on a touch screen the select and
+ * the Tiles button are as high as a finger needs (useChrome().hit) and the
+ * words are left out so the row still fits the small map (about 310 x 320 on
+ * the radio).
  *
  * MapView draws the cursor itself (the arrow, turned to cursor.heading). This
- * file hands it the cursor with the heading worked out from the fixes around
- * it, which is steadier than the logged one at low speed.
+ * file hands it the cursor with the heading from travelDeg (exported, so F6
+ * can use it too): the direction between the fixes around the cursor while the
+ * car moves, never across a GPS gap; below walking pace the direction it last
+ * moved in, so the arrow does not spin with the receiver's jitter at a stop;
+ * NaN (MapView then draws a dot) when it has not moved yet and no heading was
+ * logged.
  */
 import { useMemo, useState, type CSSProperties } from 'react';
 import type { LoadedDrive } from '../../core/types';
@@ -50,17 +56,55 @@ function tiles(): { fetcher: TileFetcher | null; attribution: string } {
   return shared;
 }
 
-/** Which way the car was going at fix `index`, degrees clockwise from north: from the fixes around it, else the logged heading. */
-function travelDeg(track: Track, index: number, logged: number): number {
-  const n = track.t.length;
-  const i = Math.min(n - 1, Math.max(0, Math.floor(index)));
-  // the nearest pair of fixes around i that are far enough apart to give a direction (about a metre)
+/** Below this speed (km/h) the fixes wander more than the car moves: no direction is taken from them. */
+export const TRAVEL_MIN_KMH = 3;
+/** Two fixes must be this far apart (in the track's unit x / y, about 4 m) to give a direction. */
+export const TRAVEL_MIN_STEP = 1e-7;
+/** How many fixes back the search for the last direction goes when the car is stopped. */
+const TRAVEL_LOOK_BACK = 600;
+
+/** The direction between the fixes around i, inside i's gap-free stretch [lo, hi]; NaN when they are all too close. */
+function between(track: Track, i: number, lo: number, hi: number): number {
   for (let w = 1; w <= 8; w++) {
-    const a = Math.max(0, i - w + 1), b = Math.min(n - 1, i + w);
+    const a = Math.max(lo, i - w + 1), b = Math.min(hi, i + w);
     const dx = track.x[b]! - track.x[a]!, dy = track.y[b]! - track.y[a]!;
-    if (Math.hypot(dx, dy) > 2e-8) return (Math.atan2(dx, -dy) * 180) / Math.PI;
+    if (Math.hypot(dx, dy) > TRAVEL_MIN_STEP) return (Math.atan2(dx, -dy) * 180) / Math.PI;
+    if (a === lo && b === hi) break;
   }
-  return logged;   // not moving: the logged heading (MapView shows a dot when there is none)
+  return NaN;
+}
+
+/**
+ * Which way the car was going at fix `index` (may be fractional, as Position.index is), degrees
+ * clockwise from north.
+ *   moving (3 km/h or more, or no speed logged): from the fixes around it, never across a GPS gap
+ *     (track.breaks); if those are too close together, the logged heading
+ *   stopped: the direction it last moved in before this fix, in the same gap-free stretch
+ *   stopped and never moved yet: the logged heading unless that is 0 or missing, then NaN (a dot)
+ */
+export function travelDeg(track: Track, index: number, logged: number = NaN): number {
+  const n = track.t.length;
+  if (!n || !Number.isFinite(index)) return Number.isFinite(logged) ? logged : NaN;
+  const i = Math.min(n - 1, Math.max(0, Math.floor(index)));
+  // the stretch of fixes around i with no gap in it
+  let lo = i, hi = i;
+  while (lo > 0 && !track.breaks[lo] && i - lo < TRAVEL_LOOK_BACK) lo--;
+  while (hi < n - 1 && !track.breaks[hi + 1] && hi - i < 8) hi++;
+  const moving = (k: number) => { const v = track.speed[k]!; return !Number.isFinite(v) || v >= TRAVEL_MIN_KMH; };
+  if (moving(i)) {
+    const deg = between(track, i, lo, hi);
+    return Number.isFinite(deg) ? deg : logged;
+  }
+  // stopped: hold the direction of the last fix where it was still moving
+  for (let k = i - 1; k >= lo; k--) {
+    if (!moving(k)) continue;
+    const deg = between(track, k, lo, hi);
+    if (Number.isFinite(deg)) return deg;
+    const h = track.heading[k]!;
+    if (Number.isFinite(h) && h !== 0) return h;
+  }
+  // a receiver at rest reports 0 for "no heading": that is not north
+  return Number.isFinite(logged) && logged !== 0 ? logged : NaN;
 }
 
 interface Props {
@@ -110,8 +154,8 @@ export function ReplayMap({ drive, theme: t, cursorT, events, selected, colourBy
       </div>
     );
   }
-  // a small map: one compact row beside the zoom column (10 px in, `hit` wide), a thin scale line at the bottom
-  const rowH = Math.min(ch.hit, 34);
+  // a small map: one row beside the zoom column (10 px in, `hit` wide), a thin scale line at the bottom
+  const rowH = ch.touch ? ch.hit : 34;
   const glass: CSSProperties = { ...panelStyle(t, { glass: true, cut: 8 }), position: 'absolute', zIndex: 500, display: 'flex', alignItems: 'center', boxSizing: 'border-box', fontFamily: FONTS.sans };
   const figure: CSSProperties = { fontFamily: FONTS.mono, fontWeight: 800, letterSpacing: '-0.02em', color: t.fg, flexShrink: 0 };
   return (
@@ -122,7 +166,7 @@ export function ReplayMap({ drive, theme: t, cursorT, events, selected, colourBy
       <div style={{ ...glass, left: 10 + ch.hit + 6, top: 10, maxWidth: `calc(100% - ${10 + ch.hit + 6 + 6}px)`, gap: 5, padding: '3px 9px 3px 5px' }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: '0 1 auto', fontSize: TYPE.label, fontWeight: 800, lineHeight: 1.05, color: t.fg }}>
           {/* the words fold onto two or three lines when the map is narrow, rather than push the row wider */}
-          <span style={{ flex: '0 1 auto', minWidth: 0 }}>GPS · coloured by{' '}</span>
+          {!ch.touch && <span style={{ flex: '0 1 auto', minWidth: 0 }}>GPS · coloured by{' '}</span>}
           <select aria-label="Colour the track by" value={colourBy} onChange={(e) => onColourBy(e.target.value)}
             style={{ height: rowH, boxSizing: 'border-box', flex: '0 1 auto', minWidth: 62, maxWidth: 120, padding: '0 2px', background: t.bg, color: t.fg, border: `2px solid ${t.rule}`,
               fontFamily: FONTS.sans, fontSize: TYPE.label, fontWeight: 800, touchAction: 'manipulation' }}>
@@ -142,7 +186,7 @@ export function ReplayMap({ drive, theme: t, cursorT, events, selected, colourBy
         <span style={figure}>{num(lo, meta.decimals)}</span>
         <span style={{ flex: '0 1 70px', minWidth: 22, height: 8, border: `1px solid ${t.fg2}`, boxSizing: 'border-box', background: `linear-gradient(90deg, ${ramp.join(', ')})` }} />
         <span style={figure}>{num(hi, meta.decimals)} {meta.units}</span>
-        <span style={{ fontSize: TYPE.tiny, color: t.fg, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>● near-stall ■ dropout</span>
+        <span style={{ fontSize: TYPE.label, color: t.fg, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>▲ near-stall ■ dropout</span>
       </div>
     </div>
   );

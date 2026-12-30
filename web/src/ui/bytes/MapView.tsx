@@ -119,7 +119,7 @@ export function MapView(props: { savedText: string; text: string; setText: (t: s
   const bad = problems.some((p) => !p.startsWith('note:'));
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap, height: '100%', minHeight: 0 }}>
-      <Card title={map ? `${map.version} · #${map.hash}` : 'Address map (does not load)'} right={
+      <Card plainTitle={!!map} title={map ? `${map.version} · #${map.hash}` : 'Address map (does not load)'} right={
         <div style={{ display: 'flex', gap: 6 }}>
           <Button active={mode === 'form'} onClick={() => setMode('form')}>Channels</Button>
           <Button active={mode === 'text'} onClick={() => setMode('text')}>TOML</Button>
@@ -135,7 +135,7 @@ export function MapView(props: { savedText: string; text: string; setText: (t: s
                 const on = c.name === sel;
                 return (
                   <tr key={c.name} onClick={() => setSel(c.name)} aria-selected={on}
-                    style={{ cursor: 'pointer', background: on ? t.sunk : 'transparent', borderBottom: `1px solid ${t.line}`, outline: on ? `2px solid ${t.accent}` : 'none', outlineOffset: -2, touchAction: 'manipulation' }}>
+                    style={{ cursor: 'pointer', background: on ? t.bg : 'transparent', borderBottom: `1px solid ${t.line}`, outline: on ? `2px solid ${t.accent}` : 'none', outlineOffset: -2, touchAction: 'manipulation' }}>
                     <td style={{ ...td, ...mono, fontSize: TYPE.body, fontWeight: 800, borderLeft: `4px solid ${on ? t.accent : 'transparent'}` }}>{c.name}</td>
                     <td style={num}>0x{hex2(c.addr)}</td><td style={num}>{c.length}</td>
                     <td style={{ ...td, ...mono, fontSize: TYPE.tiny, color: t.fg2, wordBreak: 'break-word' }}>{c.formula}</td><td style={{ ...td, fontWeight: 600 }}>{c.units}</td><td style={{ ...td, whiteSpace: 'nowrap' }}><StatusMark status={c.status} /></td>
@@ -159,8 +159,8 @@ export function MapView(props: { savedText: string; text: string; setText: (t: s
         </Card>
         <Card title="Check, version and save" style={{ flex: '0 0 auto', maxHeight: 300 }}>
           <div data-testid="map-validation" data-ok={!bad}
-            style={{ ...mono, fontSize: TYPE.label, fontWeight: 700, lineHeight: 1.45, whiteSpace: 'pre-wrap', marginBottom: 8, padding: '6px 10px', background: t.sunk,
-              color: bad ? t.fg : t.ok, borderLeft: `4px solid ${bad ? t.alarm : t.ok}` }}>
+            style={{ ...mono, fontSize: TYPE.label, fontWeight: 700, lineHeight: 1.45, whiteSpace: 'pre-wrap', marginBottom: 8, padding: '6px 10px', background: t.bg,
+              color: problems.length === 0 ? t.ok : t.fg, borderLeft: `4px solid ${bad ? t.alarm : t.ok}` }}>
             {problems.length === 0 ? 'OK  the map loads' : problems.map((p, i) => <div key={i} style={{ color: p.startsWith('note:') ? t.fg2 : t.alarm }}>{p.startsWith('note:') ? '' : 'NO  '}{p}</div>)}
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -170,7 +170,7 @@ export function MapView(props: { savedText: string; text: string; setText: (t: s
           </div>
           {msg && <Note>{msg}</Note>}
           {diff && diff.changes.length > 0 && (
-            <div style={{ marginTop: 8, padding: '6px 10px', background: t.sunk, borderLeft: `4px solid ${diff.decodeChanged ? t.warn : t.accent}`, fontSize: TYPE.label }}>
+            <div style={{ marginTop: 8, padding: '6px 10px', background: t.bg, borderLeft: `4px solid ${diff.decodeChanged ? t.warn : t.accent}`, fontSize: TYPE.label }}>
               <strong>Changes against the saved map{diff.decodeChanged ? ` (decoding changed: #${saved.map!.hash} → #${map!.hash})` : ' (decoding unchanged)'}:</strong>
               <ul style={{ ...mono, fontSize: TYPE.tiny, lineHeight: 1.5, margin: '4px 0', paddingLeft: 18 }}>
                 {diff.changes.slice(0, 40).map((c, i) => <li key={i}>{changeText(c)}</li>)}

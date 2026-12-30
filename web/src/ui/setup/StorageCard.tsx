@@ -102,6 +102,8 @@ export function StorageCard(props: { storage: StorageControl | null; confirm: Co
   const room = usage ? limitBytes ?? (free !== null ? usage.dbBytes + free : null) : null;
   const frac = usage && room ? usage.dbBytes / room : null;
   const db = usage ? parts(usage.dbBytes) : null;
+  // the size figure warns only when the size limit itself is reached (an age or count limit does not fill it)
+  const full: Level = limitBytes !== null && frac !== null && frac >= 1 ? 1 : 0;
   const fr = free !== null ? parts(free) : null;
 
   return (
@@ -116,13 +118,13 @@ export function StorageCard(props: { storage: StorageControl | null; confirm: Co
           ].filter(Boolean).join(' · ') : 'The drive store is not connected in this build.'}
         </div>
         {usage && db && (
-          <div aria-hidden style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: `${ch.gap}px ${ch.gap * 2}px`, alignItems: 'start' }}>
+          <div aria-hidden style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: `${ch.gap}px ${ch.gap * 2}px`, alignItems: 'start' }}>
             <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <Stat t={t} label="Database" value={db[0]} unit={db[1]} size={size} level={level}
+              <Stat t={t} label="Database" value={db[0]} unit={db[1]} size={size} level={full}
                 note={`in ${usage.drives} drive${usage.drives === 1 ? '' : 's'}`} />
-              {frac !== null && <Meter t={t} frac={frac} color={over ? t.warn : undefined} />}
+              {frac !== null && <Meter t={t} frac={frac} color={full ? t.warn : undefined} />}
               {frac !== null && room !== null && (
-                <span style={{ fontSize: TYPE.tiny, fontWeight: 600, color: t.fg2 }}>
+                <span style={{ fontSize: TYPE.label, fontWeight: 600, color: t.fg2 }}>
                   {Math.round(Math.min(9.99, frac) * 100)}% of {limitBytes !== null ? `the ${sizeText(room)} limit` : 'the room on this device'}
                 </span>
               )}
@@ -160,7 +162,7 @@ export function StorageCard(props: { storage: StorageControl | null; confirm: Co
 
       <div style={{ ...panelStyle(t, { rail: t.alarm, cut: false }), background: t.sunk, margin: `${ch.gap + 2}px 0 ${ch.gap}px`, padding: `${ch.pad}px ${ch.pad + 4}px ${ch.pad - 4}px` }}>
         <Row label="Purge old drives">
-          <Select aria-label="purge drives older than" value={purgeAge} options={PURGE_AGES} onChange={setPurgeAge} />
+          <Select aria-label="purge drives older than" value={purgeAge} options={PURGE_AGES} onChange={setPurgeAge} style={{ background: t.bg }} />
           <Button kind="danger" disabled={!storage || busy} testId="storage-purge-age"
             onClick={() => void purge({ maxAgeDays: Number(purgeAge), ...extra }, `Drives older than ${PURGE_AGES.find(([k]) => k === purgeAge)![1]}`)}>Delete older drives…</Button>
         </Row>

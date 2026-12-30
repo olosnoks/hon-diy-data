@@ -45,7 +45,8 @@ export function StallCard() {
   const c = levelColours(t, level);
   const ink = c.ink;
   const saving = st.state === 'saving';
-  const frac = st.preS && st.postS ? (saving ? (st.postS - st.postLeftS) / st.postS : st.bufferS / st.preS) : 0;
+  // off: no bar at all, the buffer is not filling
+  const frac = st.state === 'off' ? null : st.preS && st.postS ? (saving ? (st.postS - st.postLeftS) / st.postS : st.bufferS / st.preS) : 0;
   const right = saving
     ? `+${(st.postS - st.postLeftS).toFixed(1)} / ${st.postS} s`
     : `${st.bufferS.toFixed(1)} / ${st.preS} s`;

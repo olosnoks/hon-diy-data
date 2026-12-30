@@ -3,7 +3,8 @@
  * numbers float over it. A tachometer sweeps along the bottom with the speed
  * and the gear over it, coolant, volts, intake and engine load on the left,
  * fuel, timing and throttle on the right, a compass tape on top. A value with
- * an alarm fills with its colour, and the screen's edge glows with it.
+ * an alarm fills with its colour, and the screen's edge glows with it. While
+ * the stall banner is up, the side columns and the alarm row sit under it.
  */
 import { lazy, memo, Suspense, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { alarmLevel, useSession } from '../../core/session';
@@ -17,6 +18,8 @@ import { useTheme } from '../shell/useTheme';
 import { hatch } from '../live/marks';
 import { REDLINE, SHIFT_FROM, tachColour } from './tachcolour';
 import { STALL_ZONE } from '../live/IdleBar';
+import { useChrome } from '../kit';
+import { bannerHeight } from '../shell/Frame';
 
 const HudMap = lazy(() => import('./HudMap'));
 
@@ -195,7 +198,7 @@ function Status({ t }: { t: Theme }) {
 }
 
 /** The edge of the screen glows with the worst alarm; its message stands under the compass. */
-function Alarms({ t }: { t: Theme }) {
+function Alarms({ t, drop }: { t: Theme; drop: number }) {
   const alarms = useSession((s) => s.alarms);
   const zone = useSession((s) => rpmZone(fresh(s, 'rpm'), fresh(s, 'vss')));
   const worst = alarms.find((a) => a.level === 'alarm') ?? alarms[0];
@@ -207,7 +210,7 @@ function Alarms({ t }: { t: Theme }) {
       <div data-testid="hud-edge" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', boxShadow: `inset 0 0 0 5px ${colour}, inset 0 0 90px ${colour}`, animation: worst && !worst.acked ? 'hud-pulse 1s ease-in-out infinite' : undefined }} />
       {worst && (
         <button type="button" data-testid="hud-alarm" onClick={() => useSession.getState().acknowledgeAlarms()}
-          style={{ position: 'absolute', left: '50%', top: 58, transform: 'translateX(-50%)', maxWidth: '52%', padding: '9px 20px', border: 0, background: colour, color: hot ? t.onAlarm : t.onWarn, fontFamily: FONTS.sans, fontSize: 21, fontWeight: 800 }}>
+          style={{ position: 'absolute', left: '50%', top: 58 + drop, transform: 'translateX(-50%)', maxWidth: '52%', padding: '9px 20px', border: 0, background: colour, color: hot ? t.onAlarm : t.onWarn, fontFamily: FONTS.sans, fontSize: 21, fontWeight: 800 }}>
           {worst.message}
         </button>
       )}
@@ -225,8 +228,11 @@ export default function Hud({ onGauges }: { onGauges(): void }) {
   // turned map: the car always points up; north up: it points where it is going
   const turn = useSession((s) => (northUp ? s.gps.heading ?? 0 : 0));
   const noMaps = useMaps((s) => Object.keys(s.installed).length === 0);
+  // the stall banner (shell/Frame) lies over the top of the screen: the columns and the alarm / get-maps row move down by its height
+  const hit = useChrome().hit;
+  const drop = useSession((s) => (s.stallBanner ? bannerHeight(hit) : 0));
   const btn = (big = false): CSSProperties => ({ width: big ? 214 : 66, height: big ? 74 : 56, border: `2px solid ${t.rule}`, background: GLASS, color: t.fg, font: `800 ${big ? 30 : 17}px ${FONTS.sans}`, touchAction: 'manipulation', padding: 0 });
-  const col: CSSProperties = { position: 'absolute', top: 72, display: 'flex', flexDirection: 'column', gap: 10 };
+  const col: CSSProperties = { position: 'absolute', top: 72 + drop, display: 'flex', flexDirection: 'column', gap: 10 };
   return (
     <div data-testid="hud" style={{ position: 'fixed', inset: 0, zIndex: 20, overflow: 'hidden', color: t.fg, fontFamily: FONTS.sans, background: '#0E0F16' }}>
       <style>{'@keyframes hud-pulse { 50% { opacity: 0.35 } }'}</style>
@@ -236,7 +242,7 @@ export default function Hud({ onGauges }: { onGauges(): void }) {
         <circle r="34" fill={t.livePoint} opacity="0.18" /><path d="M0 -24 L18 20 L0 10 L-18 20 Z" fill={t.livePoint} stroke={t.fg} strokeWidth="3" strokeLinejoin="round" />
       </svg>
       <div aria-hidden style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 250, pointerEvents: 'none', background: 'linear-gradient(transparent, rgba(14,15,22,0.88))' }} />
-      <Alarms t={t} />
+      <Alarms t={t} drop={drop} />
       <Tach t={t} />
       <Speed t={t} />
       <div style={{ ...col, left: 14 }}>{LEFT.map(([n, l]) => <HudChip key={n} name={n} label={l} side="left" />)}</div>
@@ -251,7 +257,7 @@ export default function Hud({ onGauges }: { onGauges(): void }) {
       </div>
       <button type="button" data-testid="hud-mark" onClick={() => useSession.getState().mark()} style={{ ...btn(true), position: 'absolute', right: 14, bottom: 14, background: t.accent, color: t.onAccent, borderColor: t.accent }}>MARK</button>
       {noMaps && (
-        <button type="button" data-testid="hud-getmaps" onClick={() => useSession.getState().openSetup('map')} style={{ ...btn(), position: 'absolute', left: '50%', top: 58, transform: 'translateX(-50%)', width: 420, height: 46 }}>No offline map yet: tap to download your state</button>
+        <button type="button" data-testid="hud-getmaps" onClick={() => useSession.getState().openSetup('map')} style={{ ...btn(), position: 'absolute', left: '50%', top: 58 + drop, transform: 'translateX(-50%)', width: 420, height: 46 }}>No offline map yet: tap to download your state</button>
       )}
       <span style={{ position: 'absolute', right: 240, bottom: 6, fontSize: 11, color: t.fg2, opacity: 0.8 }}>© OpenStreetMap contributors</span>
     </div>

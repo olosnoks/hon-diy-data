@@ -3,10 +3,12 @@
  * from screens/sensors.py). On top a band with the five numbers a driver
  * looks for (rpm with its bar in the tach's colour, speed, gear, coolant,
  * volts), each filling with its alarm colour; it is kept low on touch so
- * the groups get the height. Under it the groups as panels in three columns,
- * then one row: the switches as status lamps (not buttons; the row scrolls
- * sideways before it wraps) and the buttons for the other ECU data (closed
- * until asked for) and the raw bytes drawer. Each group first gets the
+ * the groups get the height, and its height is fixed per mode (HERO_H), so
+ * an alarm never moves the groups. Under it the groups as panels in three
+ * columns, then the strip: the switches as status lamps (not buttons; they
+ * wrap to a second line when a map has more flags than fit, so none is off
+ * screen) and the buttons for the other ECU data (closed until asked for)
+ * and the raw bytes drawer, which stops above the strip. Each group first gets the
  * height its tile rows need (layout.ts groupBasis), the spare is shared by
  * rows, and each sizes its tiles to the room it gets, so the screen is full
  * whatever the map has. A tile row is never cut: a group whose rows cannot
@@ -34,13 +36,27 @@ const fresh = (s: ReturnType<typeof useSession.getState>, n: string) => (s.chann
 
 // ---------------------------------------------------------------- the header band
 
+/** The band's cell height (border and padding in it) for a short screen, a finger and a mouse: label line
+ *  (HERO_LINE) + figure (1.05 x its size) + bar + padding, with a pixel or two to spare. Fixed, so neither an
+ *  alarm fill nor the label's size changes the height the groups get. */
+const HERO_H = { compact: 68, touch: 70, mouse: 92 } as const;
+/** The line height of the band's labels: room for the 16 px alarm shape. */
+const HERO_LINE = 17;
+
+/** Holds a kit Stat in the band: sets the label's line, and takes back the padding a Stat adds when it has a level. */
+function HeroStat({ level, children }: { level: Level; children: ReactNode }) {
+  return <div style={{ minWidth: 0, lineHeight: `${HERO_LINE}px`, margin: level ? '-2px -6px' : undefined }}>{children}</div>;
+}
+
 /** One cell of the header band: a panel that fills with its alarm colour, hatched while there is no data. */
 function HeroCell({ t, id, level, stale, grow = 1, children }: { t: Theme; id: string; level: Level; stale: boolean; grow?: number; children: ReactNode }) {
   const compact = useCompact();
   const touch = useChrome().touch;
   return (
     <div data-testid={`live-hero-${id}`} data-level={level} data-stale={stale || undefined}
-      style={{ ...panelStyle(t, { level, cut: compact ? 8 : 12 }), ...(stale && !level ? { background: hatch(t.panel, t.sunk) } : {}),
+      style={{ ...panelStyle(t, { level, cut: compact ? 8 : 12 }),
+        ...(stale ? { background: level ? `${hatch('transparent', 'rgba(0,0,0,0.2)')}, ${levelColours(t, level).bg}` : hatch(t.panel, t.sunk) } : {}),
+        height: compact ? HERO_H.compact : touch ? HERO_H.touch : HERO_H.mouse,
         flex: `${grow} 1 0`, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: compact ? 2 : touch ? 1 : 4,
         padding: compact ? '2px 10px 5px' : touch ? '1px 12px 4px' : '5px 12px 8px', overflow: 'hidden' }}>
       {children}
@@ -48,10 +64,15 @@ function HeroCell({ t, id, level, stale, grow = 1, children }: { t: Theme; id: s
   );
 }
 
-/** The label with the alarm's shape after it: colour is never the only signal. */
+/** The label with the alarm's shape after it: colour is never the only signal. The shape hangs from a box
+ *  with no height, so it cannot make the label's line taller. */
 function heroLabel(t: Theme, text: string, level: Level): ReactNode {
   if (!level) return text;
-  return <>{text} <span aria-hidden style={{ display: 'inline-block', verticalAlign: '-1px' }}><LevelIcon level={level} size={11} color={levelColours(t, level).ink} /></span></>;
+  return (
+    <>{text} <span aria-hidden style={{ display: 'inline-block', position: 'relative', width: 16, height: 0 }}>
+      <span style={{ position: 'absolute', left: 0, bottom: -3, display: 'flex' }}><LevelIcon level={level} size={16} color={levelColours(t, level).ink} /></span>
+    </span></>
+  );
 }
 
 const HeroRpm = memo(function HeroRpm({ size }: { size: number }) {
@@ -61,13 +82,13 @@ const HeroRpm = memo(function HeroRpm({ size }: { size: number }) {
   const meterH = useChrome().touch ? 6 : 8;
   return (
     <HeroCell t={t} id="rpm" level={level} stale={rpm === null} grow={2}>
-      <Stat t={t} label={heroLabel(t, 'RPM', level)} level={level} value={rpm === null ? '----' : rpm} size={size} />
+      <HeroStat level={level}><Stat t={t} label={heroLabel(t, 'RPM', level)} level={level} value={rpm === null ? '----' : rpm} size={size} /></HeroStat>
       <Meter t={t} frac={rpm === null ? null : rpm / RPM_MAX} level={level} stale={rpm === null} height={meterH} color={tachColour(rpm ?? 0, t)} />
     </HeroCell>
   );
 });
 
-/** Speed in the units of the setup (as the Map view shows it) and the gear worked out from rpm and speed. */
+/** Speed in the units of the setup (as the Map view shows it): the ECU's, or the GPS's when the ECU has none. */
 const HeroSpeed = memo(function HeroSpeed({ size }: { size: number }) {
   const t = useTheme();
   const units = useSession((s) => s.units);
@@ -78,17 +99,18 @@ const HeroSpeed = memo(function HeroSpeed({ size }: { size: number }) {
   const level = useSession((s) => alarmLevel(s, 'vss'));
   return (
     <HeroCell t={t} id="speed" level={level} stale={text === '--'}>
-      <Stat t={t} label={heroLabel(t, 'Speed', level)} level={level} value={text} unit={units === 'imperial' ? 'mph' : 'km/h'} size={size} />
+      <HeroStat level={level}><Stat t={t} label={heroLabel(t, 'Speed', level)} level={level} value={text} unit={units === 'imperial' ? 'mph' : 'km/h'} size={size} /></HeroStat>
     </HeroCell>
   );
 });
 
+/** The gear worked out from rpm and speed (drive/Hud.tsx gearText). */
 const HeroGear = memo(function HeroGear({ size }: { size: number }) {
   const t = useTheme();
   const gear = useSession((s) => gearText(fresh(s, 'rpm'), fresh(s, 'vss') ?? fresh(s, 'gps_speed')));
   return (
     <HeroCell t={t} id="gear" level={0} stale={false} grow={0.6}>
-      <Stat t={t} label="Gear" value={<span style={{ color: t.ok }}>{gear || '·'}</span>} size={size} />
+      <HeroStat level={0}><Stat t={t} label="Gear" value={<span style={{ color: t.ok }}>{gear || '·'}</span>} size={size} /></HeroStat>
     </HeroCell>
   );
 });
@@ -106,13 +128,13 @@ const HeroChannel = memo(function HeroChannel({ name, label, size }: { name: str
   const unit = (st ? unitsOf(st.spec, units) : '').split(' ')[0]!;
   return (
     <HeroCell t={t} id={name} level={level} stale={stale}>
-      <Stat t={t} label={heroLabel(t, label, level)} level={level} value={formatValue(st, units, 1)} unit={stale ? undefined : unit || undefined} size={size} />
+      <HeroStat level={level}><Stat t={t} label={heroLabel(t, label, level)} level={level} value={formatValue(st, units, 1)} unit={stale ? undefined : unit || undefined} size={size} /></HeroStat>
       <Meter t={t} frac={stale ? null : (st!.value! - st!.spec.min) / span} level={level} stale={stale} height={meterH} />
     </HeroCell>
   );
 });
 
-/** The figure of the band on touch: the band is about 68 px high on the radio, the groups get the rest. */
+/** The figure of the band on touch: the band is HERO_H.touch (70) high on the radio, the groups get the rest. */
 const HERO_TOUCH = 36;
 
 /** The header band: what a driver reads first, at a glance. */
@@ -266,7 +288,9 @@ export default function LiveScreen() {
   const [otherOpen, setOtherOpen] = useState(false);
   const columns = COLUMNS.map((ids) => ids.filter((id) => shown.includes(id))).filter((ids) => ids.length > 0);
   // the strip's buttons: a finger's height on touch, but no wider than they need (the strip is one row, always)
-  const stripBtn = (pressed: boolean): CSSProperties => ({ ...btnStyle(t, { hit: ch.hit, pressed }), padding: '0 12px', fontSize: ch.touch ? TYPE.body : TYPE.label, flexShrink: 0 });
+  // they keep to the strip's bottom line if the lamps take two
+  const stripBtn = (pressed: boolean): CSSProperties => ({ ...btnStyle(t, { hit: ch.hit, pressed }), padding: '0 12px', fontSize: ch.touch ? TYPE.body : TYPE.label, flexShrink: 0, alignSelf: 'flex-end' });
+  const stripPad = compact || ch.touch ? 6 : 8;
   return (
     <CompactContext.Provider value={compact}>
     <div style={{ position: 'relative', flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: t.bg, color: t.fg, fontFamily: FONTS.sans }}>
@@ -279,9 +303,10 @@ export default function LiveScreen() {
         ))}
       </div>
       {others.length > 0 && otherOpen && <OtherBand names={others} compact={compact} />}
-      {/* one row, never two: the lamps scroll sideways if a map has more flags than fit, the buttons stay put */}
-      <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: compact ? '0 6px 6px 6px' : ch.touch ? '0 8px 6px 8px' : '0 8px 8px 8px', flexWrap: 'nowrap' }}>
-        <div data-testid="switches" style={{ flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'nowrap', overflowX: 'auto', overflowY: 'hidden', scrollbarWidth: 'none' }}>
+      {/* one row with the table's lamps; a map with more flags than fit puts the rest on a second line (every
+          flag stays on screen, nothing to scroll for), and the buttons stay put on the bottom line */}
+      <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: `0 ${compact ? 6 : 8}px ${stripPad}px`, flexWrap: 'nowrap' }}>
+        <div data-testid="switches" style={{ flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'center', columnGap: 5, rowGap: 4, flexWrap: 'wrap' }}>
           <span style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', marginRight: 4, flexShrink: 0 }}>SWITCHES</span>
           {switches.map((s) => <Switch key={s.name} name={s.name} label={s.label} />)}
         </div>
@@ -294,7 +319,8 @@ export default function LiveScreen() {
           Raw bytes ({rawCount}) {open ? '◂' : '▸'}
         </button>
       </div>
-      {open && <RawDrawer />}
+      {/* the drawer stops above the strip's buttons (one button high), so the one that opened it can close it */}
+      {open && <RawDrawer bottom={ch.hit + stripPad + 3} />}
     </div>
     </CompactContext.Provider>
   );

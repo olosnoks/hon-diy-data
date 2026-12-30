@@ -2,16 +2,18 @@
  * The shared look (0.4.0), taken from F2 Drive's Map view (drive/Hud.tsx) so
  * every screen matches it: dark glass panels with an accent rail and a cut
  * corner, big mono figures with a thin bar under them, a value that fills
- * with its alarm colour, the screen edge that glows with the worst alarm,
+ * with its alarm colour, the edge of the screen's area (between the top bar
+ * and the bottom strip) that glows with the worst alarm,
  * and controls a finger can hit on the 1280 x 720 radio.
  *
  * Rules for the radio's WebView (docs/ui-performance.md): no backdrop-filter,
  * no blurred shadows that animate, no layout work per ECU frame.
  */
-import { type CSSProperties, type ReactNode } from 'react';
+import { useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { useSession } from '../../core/session';
 import { FONTS, type Theme } from '../theme';
 import { useTouchOnly } from '../shell/touch';
+import { useTheme } from '../shell/useTheme';
 
 /** Glass over a map or a picture (the Map view's panels). */
 export const GLASS = 'rgba(20,21,31,0.80)';
@@ -101,18 +103,18 @@ export function Meter({ t, frac, zero = 0, level = 0, stale, height = 6, color }
   );
 }
 
-/** A figure with its label: mono value, small unit, caps label, optional note. `size` is the value's font size. */
+/** A figure with its label: mono value, small unit, caps label, optional note (label and note at TYPE.label). `size` is the value's font size. */
 export function Stat({ t, label, value, unit, note, size = TYPE.value, level = 0, align = 'left', testId }: {
   t: Theme; label: ReactNode; value: ReactNode; unit?: ReactNode; note?: ReactNode; size?: number; level?: Level; align?: 'left' | 'right' | 'center'; testId?: string;
 }) {
   const c = levelColours(t, level, 'transparent');
   return (
     <div data-testid={testId} style={{ minWidth: 0, textAlign: align, color: c.ink, background: level ? c.bg : undefined, padding: level ? '2px 6px' : undefined }}>
-      <div style={{ fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: c.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
+      <div style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: c.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
       <div style={{ fontFamily: FONTS.mono, fontSize: size, fontWeight: 800, lineHeight: 1.05, letterSpacing: '-0.03em', whiteSpace: 'nowrap' }}>
         {value}{unit ? <span style={{ fontFamily: FONTS.sans, fontSize: Math.max(TYPE.tiny, size * 0.36), fontWeight: 700, letterSpacing: 0, color: c.ink2 }}> {unit}</span> : null}
       </div>
-      {note ? <div style={{ fontSize: TYPE.tiny, fontWeight: 600, color: c.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{note}</div> : null}
+      {note ? <div style={{ fontSize: TYPE.label, fontWeight: 600, color: c.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{note}</div> : null}
     </div>
   );
 }
@@ -142,7 +144,7 @@ export function Btn({ t, children, onClick, primary, pressed, danger, disabled, 
   );
 }
 
-/** Tabs or a pick-one row: joined segments, the chosen one filled. `tabs` gives them the tab roles. */
+/** Tabs or a pick-one row: joined segments, the chosen one filled and on top (its border whole). `tabs` gives them the tab roles. */
 export function Seg<K extends string>({ t, items, value, onChange, label, tabs, wrap, hit }: {
   t: Theme; items: Array<[NoInfer<K>, ReactNode]>; value: K; onChange(k: NoInfer<K>): void; label: string; tabs?: boolean; wrap?: boolean; hit?: number;
 }) {
@@ -154,7 +156,7 @@ export function Seg<K extends string>({ t, items, value, onChange, label, tabs, 
         const on = k === value;
         return (
           <button key={k} type="button" role={tabs ? 'tab' : undefined} aria-selected={tabs ? on : undefined} aria-pressed={tabs ? undefined : on} onClick={() => onChange(k)}
-            style={{ ...btnStyle(t, { hit: h, pressed: on }), minWidth: 0, ...(wrap || i === 0 ? {} : { marginLeft: -2 }) }}>{text}</button>
+            style={{ ...btnStyle(t, { hit: h, pressed: on }), minWidth: 0, ...(on ? { position: 'relative', zIndex: 1 } : {}), ...(wrap || i === 0 ? {} : { marginLeft: -2 }) }}>{text}</button>
         );
       })}
     </div>
@@ -182,27 +184,46 @@ export function Toggle({ t, label, checked, onChange, note, disabled, testId }: 
   );
 }
 
-/** A row of a list a finger can pick: stripe of `colour` on the left, filled when selected. */
+/** A row of a list a finger can pick: stripe of `colour` on the left; when selected, filled with an accent line drawn inside (the focus ring stays free). */
 export function rowStyle(t: Theme, o: { hit: number; selected?: boolean; colour?: string }): CSSProperties {
   return {
     display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: o.hit, boxSizing: 'border-box', padding: '4px 12px',
     background: o.selected ? t.sunk : 'transparent', color: t.fg, border: 0, borderLeft: `5px solid ${o.colour ?? (o.selected ? t.accent : 'transparent')}`,
-    borderBottom: `1px solid ${t.line}`, outline: o.selected ? `2px solid ${t.accent}` : undefined, outlineOffset: -2,
+    borderBottom: `1px solid ${t.line}`, boxShadow: o.selected ? `inset 0 0 0 2px ${t.accent}` : undefined,
     fontFamily: FONTS.sans, fontSize: TYPE.body, fontWeight: 600, textAlign: 'left', cursor: 'pointer', touchAction: 'manipulation',
   };
 }
 
-/** The worst active alarm as a colour, or null: red for an alarm, yellow for a warning. */
+/** The worst active alarm as a theme colour, or null: the alarm colour for an alarm, the warn colour for a warning. */
 export function useAlarmGlow(): { colour: string; pulse: boolean } | null {
+  const t = useTheme();
   const worst = useSession((s) => s.alarms.find((a) => a.level === 'alarm') ?? s.alarms[0]);
   if (!worst) return null;
-  return { colour: worst.level === 'alarm' ? '#FF5555' : '#F1FA8C', pulse: !worst.acked };
+  return { colour: worst.level === 'alarm' ? t.alarm : t.warn, pulse: !worst.acked };
 }
 
-/** The screen's edge glows with the worst alarm on every screen (the Map view draws its own). */
+// True while F2 Drive shows its Map view (drive/Hud.tsx), which covers the screen and draws its own edge.
+let mapView = false;
+const mapViewSubs = new Set<() => void>();
+const subMapView = (f: () => void) => { mapViewSubs.add(f); return () => { mapViewSubs.delete(f); }; };
+const getMapView = () => mapView;
+
+/** F2 Drive says when its Map view is up (and false again when it leaves), so EdgeGlow stays out of its way. */
+export function setMapViewShowing(on: boolean): void {
+  if (mapView === on) return;
+  mapView = on;
+  mapViewSubs.forEach((f) => f());
+}
+
+/**
+ * The edge of the screen's area glows with the worst alarm. It fills its parent (shell/Router puts it in the
+ * area between the top bar and the bottom strip, so the haze stays off their text) and draws nothing while
+ * the Map view is up, which has its own edge.
+ */
 export function EdgeGlow() {
   const glow = useAlarmGlow();
-  if (!glow) return null;
+  const hidden = useSyncExternalStore(subMapView, getMapView, getMapView);
+  if (!glow || hidden) return null;
   return (
     <>
       <style>{'@keyframes kit-pulse { 50% { opacity: 0.35 } }'}</style>

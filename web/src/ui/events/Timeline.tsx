@@ -3,7 +3,9 @@
  * from 10 s before to 5 s after it (F3 Events, inside the chosen event's panel).
  * Lines keep one thickness and labels one readable size however the drawing is
  * stretched; each lane's name wears its line's colour; the event's moment is a
- * thick alarm line with an arrow head at both ends.
+ * thick alarm line with an arrow head at both ends. Words that can lie on a
+ * line are outlined in the figure's own ground (theme bg); the "no ECU data"
+ * words sit to the left of the event's line, not across it.
  */
 import { useEffect, useRef, useState, type RefObject, type SVGProps } from 'react';
 import type { LoadedDrive } from '../../core/types';
@@ -105,7 +107,7 @@ export function Timeline({ drive, event: e, theme: c }: { drive: LoadedDrive; ev
   const ux = 1 / sx, uy = f / sx;
   const xe = x(e.t);
   const head = (y: number, dir: 1 | -1) => `M ${xe - 7 * ux} ${y} L ${xe + 7 * ux} ${y} L ${xe} ${y + dir * 11 * uy} Z`;
-  const halo = { stroke: c.panel, strokeWidth: 4 * ux, paintOrder: 'stroke', strokeLinejoin: 'round' } as const;
+  const halo = { stroke: c.bg, strokeWidth: 4 * ux, paintOrder: 'stroke', strokeLinejoin: 'round' } as const;
   const series = { fill: 'none', strokeWidth: 3.5, strokeLinejoin: 'round', strokeLinecap: 'round', ...FIXED } as const;
   const lanes: [string, number, string][] = [['RPM', 40, c.series[0]], ['Throttle', 175, c.series[1]], ['MAP', 255, c.series[2]]];
 
@@ -141,7 +143,7 @@ export function Timeline({ drive, event: e, theme: c }: { drive: LoadedDrive; ev
       )}
       {lowPt && (
         <>
-          <ellipse cx={x(lowPt[0])} cy={yr(lowPt[1])} rx={5 * ux} ry={5 * uy} fill={c.alarm} stroke={c.panel} strokeWidth="2" {...FIXED} />
+          <ellipse cx={x(lowPt[0])} cy={yr(lowPt[1])} rx={5 * ux} ry={5 * uy} fill={c.alarm} stroke={c.bg} strokeWidth="2" {...FIXED} />
           <Txt f={f} x={x(lowPt[0]) + 9 * ux} y={yr(lowPt[1]) + fs * f * 1.1} fontFamily={FONTS.mono} fontSize={fs} fontWeight="800" fill={c.alarm} {...halo}>{num(lowPt[1])}</Txt>
         </>
       )}
@@ -152,7 +154,7 @@ export function Timeline({ drive, event: e, theme: c }: { drive: LoadedDrive; ev
           </Txt>
         ))}
       </g>
-      {!rpm.length && <Txt f={f} x={(X0 + X1) / 2} y={90} textAnchor="middle" fontFamily={FONTS.sans} fontSize={fsBig} fontWeight="700" fill={c.fg2}>no ECU data around this moment</Txt>}
+      {!rpm.length && <Txt f={f} x={xe - 12 * ux} y={90} textAnchor="end" fontFamily={FONTS.sans} fontSize={fsBig} fontWeight="700" fill={c.fg2} {...halo}>no ECU data around this moment</Txt>}
     </svg>
   );
 }

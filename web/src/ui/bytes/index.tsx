@@ -6,8 +6,9 @@
  * Keys (when no text field has focus): arrows move the selection, S sweep,
  * C clear changes, R rank view, 1-6 switch view.
  *
- * This file is the frame: the row of view tabs (the kit's joined segments in
- * a sunk band, the chosen one accent-filled) and the scrolling body under it.
+ * This file is the frame: the row of view tabs (the kit's segments in a sunk
+ * band, the chosen one accent-filled; they wrap onto a second row in a narrow
+ * window) and the scrolling body under it.
  */
 
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
@@ -82,9 +83,9 @@ export default function BytesScreen(props: BytesScreenProps) {
       <BytesDepsContext.Provider value={deps}>
         <div tabIndex={0} onKeyDown={onKey} data-testid="bytes-screen"
           style={{ background: theme.bg, color: theme.fg, fontFamily: FONTS.sans, height: '100%', flex: 1, display: 'flex', flexDirection: 'column', outline: 'none', minHeight: 0 }}>
-          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', minWidth: 0, overflowX: 'auto', padding: `6px ${ch.pad}px`,
+          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', minWidth: 0, padding: `${ch.touch ? 6 : 0}px ${ch.pad}px`,
             background: theme.sunk, borderBottom: `1px solid ${theme.line}`, borderLeft: `4px solid ${theme.accent}` }}>
-            <Seg t={theme} label="Bytes views" tabs items={TAB_ITEMS} value={view} onChange={setView} />
+            <Seg t={theme} label="Bytes views" tabs wrap items={TAB_ITEMS} value={view} onChange={setView} />
           </div>
           <div style={{ flex: 1, minHeight: 0, padding: ch.pad, overflow: 'auto' }}>
             {view === 'scanner' && (

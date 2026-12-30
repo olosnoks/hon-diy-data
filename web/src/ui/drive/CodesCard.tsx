@@ -5,8 +5,9 @@
  * on, and says since when; every stored and pending code is large and mono,
  * with when it was first seen (drive and time in it, to find it in Replay);
  * READ and CLEAR are as high as a finger needs (CLEAR asks for a second tap).
- * Stalls caught this drive stay in the footer; a caught stall still raises
- * the banner.
+ * A read or clear error sits just above the buttons, where it cannot scroll
+ * out of sight. Stalls caught this drive stay in the footer; a caught stall
+ * still raises the banner.
  */
 import { useEffect, useState } from 'react';
 import { useSession, type CodesView, type TroubleCodeView } from '../../core/session';
@@ -61,7 +62,7 @@ function CodeRow({ c, t, nowMs, touch }: { c: TroubleCodeView; t: Theme; nowMs: 
         <span style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.04em', color: t.fg2 }}>{pending ? 'PENDING' : 'STORED'}{c.stallRelated ? ' · stall-related' : ''}</span>
       </div>
       <div style={{ fontSize: touch ? TYPE.body : TYPE.label, fontWeight: 600, lineHeight: 1.25 }}>{c.description}</div>
-      <div style={{ fontSize: TYPE.label, fontWeight: 600, color: t.fg2, fontFamily: FONTS.mono, letterSpacing: '-0.02em' }}>
+      <div style={{ fontSize: TYPE.label, fontWeight: 600, color: t.fg2, fontFamily: FONTS.mono, letterSpacing: '-0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         first seen {whenText(c.firstSeenUnixMs, nowMs)}{at ? ` · ${at}` : ''}
       </div>
     </div>
@@ -69,14 +70,14 @@ function CodeRow({ c, t, nowMs, touch }: { c: TroubleCodeView; t: Theme; nowMs: 
 }
 
 /** READ and CLEAR: the kit's button look at hit height; `hot` is CLEAR waiting for its second tap. */
-function Button({ label, onClick, disabled, hot, t, testId, hit }: { label: string; onClick: () => void; disabled: boolean; hot?: boolean; t: Theme; testId: string; hit: number }) {
+function Button({ label, onClick, disabled, hot, t, testId, hit, tight }: { label: string; onClick: () => void; disabled: boolean; hot?: boolean; t: Theme; testId: string; hit: number; tight: boolean }) {
   return (
     <button
       type="button"
       data-testid={testId}
       disabled={disabled}
       onClick={onClick}
-      style={{ ...btnStyle(t, { hit, danger: hot, disabled }), letterSpacing: '0.04em', flexShrink: 0 }}
+      style={{ ...btnStyle(t, { hit, danger: hot, disabled }), ...(tight ? { padding: '0 12px' } : {}), letterSpacing: '0.04em', flexShrink: 0 }}
     >
       {label}
     </button>
@@ -124,6 +125,13 @@ export function CodesCard() {
   const headInk = milOn ? t.onAlarm : t.fg;
   const headInk2 = milOn ? t.onAlarm : t.fg2;
   const rail = milOn ? t.alarm : t.accent;
+  // an error is pinned above the buttons; any other status scrolls with the codes
+  const showError = c.busy === '' && c.error !== '';
+  const status = (
+    <div data-testid="codes-status" style={{ flexShrink: 0, fontSize: TYPE.label, fontWeight: 600, lineHeight: 1.3, padding: '6px 12px', color: showError ? t.alarm : t.fg2, borderTop: showError ? `1px solid ${t.line}` : undefined }}>
+      {statusLine(c, nowMs)}
+    </div>
+  );
   return (
     // the border is one shorthand (alarm colour while the MIL is on); the 4 px rail is drawn by the body
     <Panel
@@ -148,14 +156,13 @@ export function CodesCard() {
       </div>
       <div style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto' }}>
         {c.codes.map((code) => <CodeRow key={`${code.code}:${code.status}`} c={code} t={t} nowMs={nowMs} touch={ch.touch} />)}
-        <div data-testid="codes-status" style={{ fontSize: TYPE.label, fontWeight: 600, lineHeight: 1.3, padding: '6px 12px', color: c.error ? t.alarm : t.fg2 }}>
-          {statusLine(c, nowMs)}
-        </div>
+        {!showError && status}
       </div>
+      {showError && status}
       <div style={{ flexShrink: 0, borderTop: `1px solid ${t.line}`, padding: `${ch.touch ? 8 : 6}px 12px`, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <Button testId="codes-read" label={c.busy === 'reading' ? 'READING…' : 'READ'} onClick={() => actions?.read()} disabled={busy} t={t} hit={ch.hit} />
-        <Button testId="codes-clear" label={c.busy === 'clearing' ? 'CLEARING…' : clearArmed ? 'TAP AGAIN' : 'CLEAR'} onClick={onClear} disabled={busy} hot={clearArmed} t={t} hit={ch.hit} />
-        <span style={{ marginLeft: 'auto', fontSize: TYPE.label, fontWeight: 700, color: t.fg2, whiteSpace: 'nowrap', textAlign: 'right' }}>
+        <Button testId="codes-read" label={c.busy === 'reading' ? 'READING…' : 'READ'} onClick={() => actions?.read()} disabled={busy} t={t} hit={ch.hit} tight={ch.touch} />
+        <Button testId="codes-clear" label={c.busy === 'clearing' ? 'CLEARING…' : clearArmed ? 'TAP AGAIN' : 'CLEAR'} onClick={onClear} disabled={busy} hot={clearArmed} t={t} hit={ch.hit} tight={ch.touch} />
+        <span style={{ marginLeft: 'auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: TYPE.label, fontWeight: 700, color: t.fg2, whiteSpace: 'nowrap', textAlign: 'right' }}>
           Stalls <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.title, fontWeight: 800, color: t.fg }} data-testid="stall-count">{stalls}</span>
         </span>
       </div>
