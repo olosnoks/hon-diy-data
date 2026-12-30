@@ -5,6 +5,7 @@
  *   transport   play/pause (P), 0.5× / 1× / 4× (keys 1 / 2 / 4), ← → step 0.1 s (Shift: 1 s),
  *               [ ] previous / next event (and buttons), Home / End, a scrubber with event ticks,
  *               Live (L): the lanes follow the live session, the last 40 s
+ *               (on a touch screen the buttons leave the key letters out)
  *   map         the GPS track coloured by a channel, the position, event pins
  *   lanes       rpm + idle target, speed, throttle, MAP, lateral g; any channel
  *               added by clicking it in the sensor list; cursors A / B (Shift+click,
@@ -256,6 +257,8 @@ export default function ReplayScreen() {
     return () => window.removeEventListener('keydown', onKey);
   }, [picker, model, act, setCursor, stepEvent, togglePlay, setOverlay, cycleAlign, goLive]);
 
+  // a touch screen has no keys: the key letters in button labels are left out there
+  const touch0 = ch.touch;
   const pickerEl = picker && (
     <DrivePicker source={source} theme={t} title={picker === 'open' ? 'Open a drive' : 'Lay a second drive over this one'}
       exclude={picker === 'compare' ? opened?.drive.info.name : undefined}
@@ -269,8 +272,8 @@ export default function ReplayScreen() {
         <div style={{ ...panelStyle(t), maxWidth: '100%', padding: '16px 28px 18px 18px', display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'flex-start' }}>
           <div style={{ fontSize: TYPE.body, fontWeight: 600, color: t.fg2 }}>{status}</div>
           <div style={{ display: 'flex', gap: ch.gap, flexWrap: 'wrap' }}>
-            <button type="button" onClick={() => setPicker('open')} style={btnStyle(t, { hit: ch.hit, primary: true })}>Open a drive (O)</button>
-            {!live && <button type="button" onClick={goLive} style={btnStyle(t, { hit: ch.hit })}>Live (L)</button>}
+            <button type="button" onClick={() => setPicker('open')} style={btnStyle(t, { hit: ch.hit, primary: true })}>{touch0 ? 'Open a drive' : 'Open a drive (O)'}</button>
+            {!live && <button type="button" onClick={goLive} style={btnStyle(t, { hit: ch.hit })}>{touch0 ? 'Live' : 'Live (L)'}</button>}
           </div>
         </div>
         {pickerEl}
@@ -349,10 +352,10 @@ export default function ReplayScreen() {
     <>
       <button type="button" aria-label="Previous event" title="Previous event ([)" disabled={live} onClick={() => stepEvent(-1)} style={btn({ disabled: live })}>‹ Event</button>
       <button type="button" aria-label="Next event" title="Next event (])" disabled={live} onClick={() => stepEvent(1)} style={btn({ disabled: live })}>Event ›</button>
-      <button type="button" aria-pressed={live} onClick={goLive} style={btn({ pressed: live })}>Live (L)</button>
-      <button type="button" onClick={() => setPicker('open')} style={btn()}>Open (O)</button>
+      <button type="button" aria-pressed={live} onClick={goLive} style={btn({ pressed: live })}>{touch ? 'Live' : 'Live (L)'}</button>
+      <button type="button" onClick={() => setPicker('open')} style={btn()}>{touch ? 'Open' : 'Open (O)'}</button>
       <button type="button" disabled={live} onClick={() => (model.overlayName ? void setOverlay(null) : setPicker('compare'))} style={btn({ disabled: live })}>
-        {model.overlayName ? 'Remove compare' : 'Compare (C)'}
+        {model.overlayName ? 'Remove compare' : touch ? 'Compare' : 'Compare (C)'}
       </button>
     </>
   );
@@ -417,21 +420,23 @@ export default function ReplayScreen() {
             <figure style={{ ...box, margin: 0, aspectRatio: '1', height: '100%' }}>
               <GG drive={drive} t={now} theme={t} />
             </figure>
-            <div data-testid="this-pull" style={{ ...box, flex: '1 1 0', overflowY: 'auto', padding: compact ? '4px 8px' : '7px 10px',
+            {/* the words scroll if they must; the button under them is always whole */}
+            <div data-testid="this-pull" style={{ ...box, flex: '1 1 0', minWidth: 0, overflow: 'hidden', padding: compact ? '4px 8px' : touch ? '6px 8px' : '7px 10px',
               display: 'flex', flexDirection: 'column', gap: compact ? 2 : 5 }}>
-              <div style={caps}>THIS PULL</div>
-              <div data-testid="pull" style={{ fontSize: small, fontWeight: 600, color: t.fg2 }}>
-                {pull
-                  ? `${Number.isFinite(pull.gear) ? `${ordinal(pull.gear)} gear · ` : ''}${num(pull.rpm0)} → ${num(pull.rpm1)} rpm · ${pull.tpsMean > 85 ? 'full' : 'part'} throttle ${num(pull.tpsMean)} %`
-                  : 'Not on the throttle here.'}
+              <div style={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: compact ? 2 : touch ? 3 : 5 }}>
+                <div style={{ ...caps, flexShrink: 0 }}>THIS PULL</div>
+                <div data-testid="pull" style={{ flexShrink: 0, fontSize: small, fontWeight: 600, lineHeight: 1.2, color: t.fg2 }}>
+                  {pull
+                    ? `${Number.isFinite(pull.gear) ? `${ordinal(pull.gear)} gear · ` : ''}${num(pull.rpm0)} → ${num(pull.rpm1)} rpm · ${pull.tpsMean > 85 ? 'full' : 'part'} throttle ${num(pull.tpsMean)} %`
+                    : 'Not on the throttle here.'}
+                </div>
+                <div style={{ flexShrink: 0, fontFamily: FONTS.mono, fontSize: compact ? 15 : touch ? 17 : 18, fontWeight: 800, letterSpacing: '-0.03em', lineHeight: 1.1 }}>
+                  {Number.isFinite(torque) ? `${num(torque)} N·m · ${num(torqueToHp(torque, rpmNow))} hp` : '—'}
+                </div>
+                <div style={{ flexShrink: 0, fontSize: small, fontWeight: 600, lineHeight: 1.2, color: t.fg2 }}>{Number.isFinite(rpmNow) ? `at ${num(rpmNow)} rpm, now (modelled)` : ''}</div>
               </div>
-              <div style={{ fontFamily: FONTS.mono, fontSize: compact ? 15 : touch ? 20 : 18, fontWeight: 800, letterSpacing: '-0.03em' }}>
-                {Number.isFinite(torque) ? `${num(torque)} N·m · ${num(torqueToHp(torque, rpmNow))} hp` : '—'}
-              </div>
-              <div style={{ fontSize: small, fontWeight: 600, color: t.fg2 }}>{Number.isFinite(rpmNow) ? `at ${num(rpmNow)} rpm, now (modelled)` : ''}</div>
-              <div style={{ flexGrow: 1 }} />
               <button type="button" onClick={() => openInPower(drive.info.name, pull?.t0 ?? now - 5, pull?.t1 ?? now + 5)}
-                style={{ ...btn(), whiteSpace: 'normal', lineHeight: 1.1 }}>Open in Power (F5)</button>
+                style={{ ...btn(), whiteSpace: 'normal', lineHeight: 1.1, ...(touch ? { padding: '0 6px', fontSize: 15 } : {}) }}>{touch ? 'Open in Power' : 'Open in Power (F5)'}</button>
             </div>
           </div>
         </div>

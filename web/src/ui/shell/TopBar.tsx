@@ -3,7 +3,7 @@
  * tabs (the chosen one filled with the accent; on a touch screen the name
  * alone, larger), then the always-on status as small sunk pills: ECU link
  * and read rate, REC, stall catcher, drives to send, CYD black box. On the
- * right the theme toggle (◐ F9) and the accent MARK button (Space), wider on
+ * right the theme toggle (◐ F9; on touch the half disc alone) and the accent MARK button (Space), wider on
  * touch. The bar is useChrome().topH high; the status drops detail until it
  * fits (FIT_LEVELS).
  */
@@ -129,16 +129,29 @@ function ChipBody({ c, t, touch }: { c: Chip; t: Theme; touch: boolean }) {
   );
 }
 
-/** ◐ F9: the theme toggle, a tap target for the head unit. */
-function ThemeButton({ t, narrow, hit }: { t: Theme; narrow: boolean; hit: number }) {
+/**
+ * ◐ F9: the theme toggle, a tap target for the head unit. On touch there is no
+ * F9 keycap (the radio has no such key) and the half disc is drawn, whole and
+ * centred, since the radio's font cuts the ◐ glyph; the label and title carry the words.
+ */
+function ThemeButton({ t, narrow, hit, touch }: { t: Theme; narrow: boolean; hit: number; touch: boolean }) {
   const name = t.name === 'dracula' ? 'Dracula' : 'Darker';
   return (
     <button type="button" data-testid="theme-toggle" aria-label={`Theme: ${name}. F9 switches Dracula / Darker`}
       title={`Theme: ${name}. F9 switches Dracula / Darker`} onClick={() => useSession.getState().toggleTheme()}
       style={{ display: 'flex', alignItems: 'center', gap: 6, border: 0, borderLeft: `1px solid ${t.line}`, background: 'transparent', color: t.fg,
         padding: narrow ? '0 7px' : '0 10px', cursor: 'pointer', flexShrink: 0, minWidth: Math.max(44, hit), justifyContent: 'center', touchAction: 'manipulation' }}>
-      <span aria-hidden style={{ fontSize: hit >= 48 ? 20 : 14, lineHeight: 1 }}>◐</span>
-      <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, border: `1px solid ${t.rule}`, borderRadius: 2, padding: '0 4px', color: t.fg2 }}>F9</span>
+      {touch ? (
+        <svg aria-hidden width={24} height={24} viewBox="0 0 24 24" style={{ display: 'block', flexShrink: 0 }}>
+          <circle cx={12} cy={12} r={9.5} fill="none" stroke={t.fg} strokeWidth={2} />
+          <path d="M12 2.5 A9.5 9.5 0 0 0 12 21.5 Z" fill={t.fg} />
+        </svg>
+      ) : (
+        <>
+          <span aria-hidden style={{ fontSize: hit >= 48 ? 20 : 14, lineHeight: 1 }}>◐</span>
+          <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, border: `1px solid ${t.rule}`, borderRadius: 2, padding: '0 4px', color: t.fg2 }}>F9</span>
+        </>
+      )}
     </button>
   );
 }
@@ -255,7 +268,7 @@ export function TopBar() {
           </button>
         )}
       </div>
-      <ThemeButton t={t} narrow={narrow} hit={ch.hit} />
+      <ThemeButton t={t} narrow={narrow} hit={ch.hit} touch={touch} />
       <button
         type="button"
         title={`Mark this moment (Space) · ${marks} mark${marks === 1 ? '' : 's'}`}

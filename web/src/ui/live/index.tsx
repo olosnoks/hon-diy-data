@@ -2,12 +2,16 @@
  * F1 Live: every sensor grouped by system (design canvas artboard 2, ported
  * from screens/sensors.py). On top a band with the five numbers a driver
  * looks for (rpm with its bar in the tach's colour, speed, gear, coolant,
- * volts), each filling with its alarm colour. Under it the groups as panels
- * in three columns, then the switches strip with the buttons for the other
- * ECU data (closed until asked for) and the raw bytes drawer. The groups
- * share their column's height by tile count and each sizes its tiles to the
- * room it gets, so the screen is full whatever the map has; a group with
- * nothing to show (the CYD's with no CYD) is left out.
+ * volts), each filling with its alarm colour; it is kept low on touch so
+ * the groups get the height. Under it the groups as panels in three columns,
+ * then one row: the switches as status lamps (not buttons; the row scrolls
+ * sideways before it wraps) and the buttons for the other ECU data (closed
+ * until asked for) and the raw bytes drawer. Each group first gets the
+ * height its tile rows need (layout.ts groupBasis), the spare is shared by
+ * rows, and each sizes its tiles to the room it gets, so the screen is full
+ * whatever the map has. A tile row is never cut: a group whose rows cannot
+ * fit scrolls inside itself, whole rows. A group with nothing to show (the
+ * CYD's with no CYD) is left out.
  */
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -20,7 +24,7 @@ import { btnStyle, levelColours, Meter, panelStyle, Stat, TYPE, useChrome, type 
 import { COMPACT_BELOW, useStageSize } from '../shell/Stage';
 import { useTheme } from '../shell/useTheme';
 import { IdleBar } from './IdleBar';
-import { COLUMNS, extraSwitches, fitTiles, GROUPS, groupShown, groupWeight, otherChannels, shortLabel, SWITCHES, tilesFor, type GroupDef } from './layout';
+import { COLUMNS, extraSwitches, fitTiles, groupBasis, groupFrame, GROUPS, groupShown, groupWeight, otherChannels, shortLabel, SWITCHES, tileRows, tilesFor, type GroupDef } from './layout';
 import { hatch, LevelIcon, VerifiedMark } from './marks';
 import { formatValue, isVerified, unitsOf } from '../shell/format';
 import { RAW_PANEL, RawDrawer, unmappedAddrs } from './RawDrawer';
@@ -33,11 +37,12 @@ const fresh = (s: ReturnType<typeof useSession.getState>, n: string) => (s.chann
 /** One cell of the header band: a panel that fills with its alarm colour, hatched while there is no data. */
 function HeroCell({ t, id, level, stale, grow = 1, children }: { t: Theme; id: string; level: Level; stale: boolean; grow?: number; children: ReactNode }) {
   const compact = useCompact();
+  const touch = useChrome().touch;
   return (
     <div data-testid={`live-hero-${id}`} data-level={level} data-stale={stale || undefined}
       style={{ ...panelStyle(t, { level, cut: compact ? 8 : 12 }), ...(stale && !level ? { background: hatch(t.panel, t.sunk) } : {}),
-        flex: `${grow} 1 0`, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: compact ? 2 : 4,
-        padding: compact ? '2px 10px 5px' : '5px 12px 8px', overflow: 'hidden' }}>
+        flex: `${grow} 1 0`, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: compact ? 2 : touch ? 1 : 4,
+        padding: compact ? '2px 10px 5px' : touch ? '1px 12px 4px' : '5px 12px 8px', overflow: 'hidden' }}>
       {children}
     </div>
   );
@@ -53,10 +58,11 @@ const HeroRpm = memo(function HeroRpm({ size }: { size: number }) {
   const t = useTheme();
   const rpm = useSession((s) => { const v = fresh(s, 'rpm'); return v === null ? null : Math.round(v); });
   const level = useSession((s) => alarmLevel(s, 'rpm'));
+  const meterH = useChrome().touch ? 6 : 8;
   return (
     <HeroCell t={t} id="rpm" level={level} stale={rpm === null} grow={2}>
       <Stat t={t} label={heroLabel(t, 'RPM', level)} level={level} value={rpm === null ? '----' : rpm} size={size} />
-      <Meter t={t} frac={rpm === null ? null : rpm / RPM_MAX} level={level} stale={rpm === null} height={8} color={tachColour(rpm ?? 0, t)} />
+      <Meter t={t} frac={rpm === null ? null : rpm / RPM_MAX} level={level} stale={rpm === null} height={meterH} color={tachColour(rpm ?? 0, t)} />
     </HeroCell>
   );
 });
@@ -93,6 +99,7 @@ const HeroChannel = memo(function HeroChannel({ name, label, size }: { name: str
   const st = useSession((s) => s.channels[name]);
   const units = useSession((s) => s.units);
   const level = useSession((s) => alarmLevel(s, name));
+  const meterH = useChrome().touch ? 6 : 8;
   const stale = !st || !st.fresh || st.value === null;
   const span = st ? st.spec.max - st.spec.min || 1 : 1;
   // one short word, as the Map view's chips: "° C" is a degree here
@@ -100,16 +107,20 @@ const HeroChannel = memo(function HeroChannel({ name, label, size }: { name: str
   return (
     <HeroCell t={t} id={name} level={level} stale={stale}>
       <Stat t={t} label={heroLabel(t, label, level)} level={level} value={formatValue(st, units, 1)} unit={stale ? undefined : unit || undefined} size={size} />
-      <Meter t={t} frac={stale ? null : (st!.value! - st!.spec.min) / span} level={level} stale={stale} height={8} />
+      <Meter t={t} frac={stale ? null : (st!.value! - st!.spec.min) / span} level={level} stale={stale} height={meterH} />
     </HeroCell>
   );
 });
 
+/** The figure of the band on touch: the band is about 68 px high on the radio, the groups get the rest. */
+const HERO_TOUCH = 36;
+
 /** The header band: what a driver reads first, at a glance. */
 function Hero({ compact }: { compact: boolean }) {
-  const size = compact ? TYPE.value : TYPE.big;
+  const touch = useChrome().touch;
+  const size = compact ? TYPE.value : touch ? HERO_TOUCH : TYPE.big;
   return (
-    <div data-testid="live-hero" style={{ flexShrink: 0, display: 'flex', gap: compact ? 6 : 8, padding: compact ? '6px 6px 0' : '8px 8px 0' }}>
+    <div data-testid="live-hero" style={{ flexShrink: 0, display: 'flex', gap: compact ? 6 : 8, padding: compact ? '6px 6px 0' : touch ? '6px 8px 0' : '8px 8px 0' }}>
       <HeroRpm size={size} />
       <HeroSpeed size={size} />
       <HeroGear size={size} />
@@ -146,24 +157,29 @@ function Group({ group }: { group: GroupDef }) {
   const title = useSession((s) => group.titleFor?.(s) ?? group.title);
   const tiles = useSession(useShallow((s) => tilesFor(group, s.channels).map((d) => d.name)));
   const defs = tiles.map((n) => group.tiles.find((d) => d.name === n) ?? { name: n });
-  const gap = compact ? 4 : 6;
-  const padX = compact ? 6 : 10, padY = compact ? 4 : 8;
+  // the frame's sizes are layout.ts's (groupFrame), so the height a group asks for is the height it draws
+  const { head, padX, padY, gap } = groupFrame(compact);
   const fit = fitTiles(defs.length, box.w - 2 * padX, box.h - 2 * padY, gap, compact);
+  const rows = tileRows(fit, box.w > 0 ? box.h - 2 * padY : 0, gap, compact);
   return (
     <section aria-label={title} style={{ ...panelStyle(t, { cut: false }), display: 'flex', flexDirection: 'column', overflow: 'hidden',
-      flexGrow: groupWeight(group, defs.length), flexShrink: 1, flexBasis: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: compact ? '3px 8px' : '6px 12px 5px', borderBottom: `1px solid ${t.line}`, flexShrink: 0 }}>
+      flexGrow: groupWeight(group, defs.length), flexShrink: 1, flexBasis: groupBasis(group, defs.length, compact) }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, boxSizing: 'border-box', height: head, lineHeight: '18px', padding: compact ? '0 8px' : '0 12px', borderBottom: `1px solid ${t.line}`, flexShrink: 0 }}>
         <h2 style={{ margin: 0, fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{title}</h2>
         <span style={{ fontSize: TYPE.tiny, color: t.fg2, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{sub}</span>
       </div>
       {group.idleBar && <IdleBar compact={compact} />}
-      {/* never cut a row off: the tiles scroll inside the group if they still do not fit.
-          fitTiles gets this box less its padding, so the padding here must stay the one taken off above. */}
-      <div ref={boxRef} data-testid={`tiles-${group.id}`} data-cols={fit.cols} style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', display: 'grid',
-        gridTemplateColumns: `repeat(${fit.cols}, minmax(0, 1fr))`, gridAutoRows: 'minmax(min-content, 1fr)',
+      {/* never cut a row off. Rows that fit share the box exactly; rows that cannot fit keep their full height
+          and the group scrolls inside itself. fitTiles gets this box less its padding, so the padding here
+          must stay the one taken off above. */}
+      <div ref={boxRef} data-testid={`tiles-${group.id}`} data-cols={fit.cols} data-scroll={rows.rowPx !== null || undefined}
+        style={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', display: 'grid',
+        gridTemplateColumns: `repeat(${fit.cols}, minmax(0, 1fr))`,
+        gridAutoRows: !rows.measured ? 'minmax(min-content, 1fr)' : rows.rowPx === null ? 'minmax(0, 1fr)' : `${rows.rowPx}px`,
+        alignContent: rows.rowPx === null ? undefined : 'start',
         gap, padding: `${padY}px ${padX}px` }}>
         <TileScaleContext.Provider value={fit.scale}>
-          {defs.map((d) => <Tile key={d.name} def={d} />)}
+          {defs.map((d) => <Tile key={d.name} def={d} wrapLabel={rows.wrap} />)}
         </TileScaleContext.Provider>
       </div>
     </section>
@@ -223,8 +239,9 @@ function Switch({ name, label }: { name: string; label: string }) {
       data-on={on || undefined}
       title={known ? `${label}: ${on ? 'on' : 'off'}` : `${label}: no data`}
       style={{
-        display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box', whiteSpace: 'nowrap',
-        minHeight: ch.touch ? ch.hit : 30, fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 700, padding: ch.touch ? '0 12px' : '0 9px',
+        // a status lamp, not a button: lower than a finger's target
+        display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box', whiteSpace: 'nowrap', flexShrink: 0,
+        minHeight: ch.touch ? 34 : 30, fontSize: TYPE.label, fontWeight: 700, padding: '0 9px',
         border: `2px ${known ? 'solid' : 'dashed'} ${on ? t.accent : t.line}`,
         background: on ? t.accent : known ? t.sunk : 'transparent', color: on ? t.onAccent : known ? t.fg2 : t.comment,
       }}
@@ -248,8 +265,8 @@ export default function LiveScreen() {
   const others = useSession(useShallow((s) => otherChannels(s.channels)));
   const [otherOpen, setOtherOpen] = useState(false);
   const columns = COLUMNS.map((ids) => ids.filter((id) => shown.includes(id))).filter((ids) => ids.length > 0);
-  // the strip's buttons: a finger's height on touch, but no wider than they need (the strip must stay one row where it can)
-  const stripBtn = (pressed: boolean): CSSProperties => ({ ...btnStyle(t, { hit: ch.hit, pressed }), padding: '0 12px', fontSize: ch.touch ? TYPE.body : TYPE.label });
+  // the strip's buttons: a finger's height on touch, but no wider than they need (the strip is one row, always)
+  const stripBtn = (pressed: boolean): CSSProperties => ({ ...btnStyle(t, { hit: ch.hit, pressed }), padding: '0 12px', fontSize: ch.touch ? TYPE.body : TYPE.label, flexShrink: 0 });
   return (
     <CompactContext.Provider value={compact}>
     <div style={{ position: 'relative', flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: t.bg, color: t.fg, fontFamily: FONTS.sans }}>
@@ -262,10 +279,12 @@ export default function LiveScreen() {
         ))}
       </div>
       {others.length > 0 && otherOpen && <OtherBand names={others} compact={compact} />}
-      <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: compact ? '0 6px 6px 6px' : '0 8px 8px 8px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', marginRight: 4 }}>SWITCHES</span>
-        {switches.map((s) => <Switch key={s.name} name={s.name} label={s.label} />)}
-        <div style={{ flexGrow: 1 }} />
+      {/* one row, never two: the lamps scroll sideways if a map has more flags than fit, the buttons stay put */}
+      <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: compact ? '0 6px 6px 6px' : ch.touch ? '0 8px 6px 8px' : '0 8px 8px 8px', flexWrap: 'nowrap' }}>
+        <div data-testid="switches" style={{ flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'nowrap', overflowX: 'auto', overflowY: 'hidden', scrollbarWidth: 'none' }}>
+          <span style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', marginRight: 4, flexShrink: 0 }}>SWITCHES</span>
+          {switches.map((s) => <Switch key={s.name} name={s.name} label={s.label} />)}
+        </div>
         {others.length > 0 && (
           <button type="button" data-testid="other-toggle" aria-expanded={otherOpen} onClick={() => setOtherOpen((v) => !v)} style={stripBtn(otherOpen)}>
             Other ECU data ({others.length})

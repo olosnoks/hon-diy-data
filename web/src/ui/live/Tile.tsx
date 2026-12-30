@@ -8,6 +8,12 @@
  * triangle; alarm = the tile fills red, with an octagon (blinks until
  * acknowledged with Esc); stale or missing = hatched, "---", empty bar.
  * No text is under 12 px, however crowded the group is.
+ *
+ * The sizes come from layout.ts (tileMetrics), the same numbers fitTiles
+ * fits with. If a tile still gets less height than it needs, the sparkline
+ * gives way first: label, value, bar and note are never cut. The label has
+ * the tile's whole width (a smaller mark and no letter spacing when crowded)
+ * and may take two lines when the group says the row has room (wrapLabel).
  */
 import { memo } from 'react';
 import { useCompact, useTileScale } from './compact';
@@ -17,10 +23,10 @@ import { FONTS } from '../theme';
 import { levelColours, Meter, panelStyle, TYPE } from '../kit';
 import { formatBound, formatValue, isFlag, isVerified, unitsOf } from '../shell/format';
 import { useTheme } from '../shell/useTheme';
-import type { TileDef } from './layout';
+import { tileMetrics, type TileDef } from './layout';
 import { hatch, LevelIcon, Sparkline, VerifiedMark } from './marks';
 
-export const Tile = memo(function Tile({ def }: { def: TileDef }) {
+export const Tile = memo(function Tile({ def, wrapLabel = false }: { def: TileDef; wrapLabel?: boolean }) {
   const t = useTheme();
   const st = useSession((s) => s.channels[def.name]);
   const history = useSession((s) => s.history[def.name]);
@@ -31,10 +37,11 @@ export const Tile = memo(function Tile({ def }: { def: TileDef }) {
   const noteWarn = useSession((s) => (typeof def.noteWarn === 'function' ? def.noteWarn(s) : !!def.noteWarn));
   const shown = useSession(useShallow((s) => (def.display ? def.display(s) : undefined)));
   const scale = useTileScale();
-  // a crowded group (scale under 1) uses the tight metrics a short screen does
-  const compact = useCompact() || scale < 1;
-  const base = useCompact() ? 19 : 24;          // the value grows with the tile, the small text half as fast
-  const small = 1 + (scale - 1) * 0.5;
+  // a crowded group (scale under 1) uses the tight metrics a short screen does;
+  // the value grows with the tile, the small text half as fast
+  const m = tileMetrics(scale, useCompact());
+  const compact = m.tight;
+  const small = m.small;
   /** Small text: grows half as fast as the tile and never goes under 12 px. */
   const sm = (px: number) => Math.max(TYPE.tiny, px * small);
 
@@ -68,21 +75,24 @@ export const Tile = memo(function Tile({ def }: { def: TileDef }) {
     >
       <div
         style={{
-          display: 'flex', alignItems: 'center', gap: 5, fontSize: sm(12), lineHeight: 1.2, fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase',
-          color: c.ink2, flexShrink: 0, whiteSpace: 'nowrap', overflow: 'hidden',
+          display: 'flex', alignItems: 'center', gap: scale < 1 ? 3 : 5, fontSize: m.text, lineHeight: `${m.line}px`, fontWeight: 800,
+          letterSpacing: scale < 1 ? 0 : '0.04em', textTransform: 'uppercase',
+          color: c.ink2, flexShrink: 0, whiteSpace: wrapLabel ? 'normal' : 'nowrap', overflow: 'hidden',
         }}
       >
-        <VerifiedMark verified={verified} size={Math.round(9 * Math.max(1, small))} okColor={t.ok} unvColor={t.unverified}
+        <VerifiedMark verified={verified} size={scale < 1 ? 6 : Math.round(9 * Math.max(1, small))} okColor={t.ok} unvColor={t.unverified}
           ink={level ? c.ink : undefined} />
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flexGrow: 1 }}>{label}</span>
+        {/* the whole width is the label's; two lines at most where the row has the room, then it is cut with "…" */}
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: '1 1 0', minWidth: 0,
+          ...(wrapLabel ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2 } : {}) }}>{label}</span>
         {level > 0 && <LevelIcon level={level as 1 | 2} size={Math.round(12 * Math.max(1, small))} color={c.ink} blink={alarm && unacked} />}
       </div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, minWidth: 0, flexShrink: 0 }}>
         <span data-testid={`value-${def.name}`}
-          style={{ fontFamily: FONTS.mono, fontSize: base * scale, fontWeight: 800, letterSpacing: '-0.03em', lineHeight: compact ? 1.05 : 1.1, whiteSpace: 'nowrap' }}>
+          style={{ fontFamily: FONTS.mono, fontSize: m.value, fontWeight: 800, letterSpacing: '-0.03em', lineHeight: `${m.valueLine}px`, whiteSpace: 'nowrap' }}>
           {text}
         </span>
-        {unit && !stale && <span style={{ fontSize: sm(12), fontWeight: 700, color: c.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{unit}</span>}
+        {unit && !stale && <span style={{ fontSize: sm(12), lineHeight: 1.15, fontWeight: 700, color: c.ink2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{unit}</span>}
       </div>
       {spec && (
         <div style={{ flexShrink: 0, marginTop: 2 }}>
@@ -90,8 +100,8 @@ export const Tile = memo(function Tile({ def }: { def: TileDef }) {
         </div>
       )}
       {!derived && (
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, flexGrow: 1, minHeight: compact ? 8 : 14 }}>
-          {/* the sparkline takes the height the tile has left */}
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, flex: `1 1 ${m.spark}px`, minHeight: 0 }}>
+          {/* the sparkline takes the height the tile has left, and is the first to give way in a tile that is short */}
           <div style={{ flexGrow: 1, minWidth: 0, alignSelf: 'stretch', position: 'relative' }}>
             {!stale && <Sparkline fill history={history} height={compact ? 8 : 14} color={level ? c.ink : t.accent} flag={st ? isFlag(st.spec) : false} />}
           </div>
@@ -103,7 +113,7 @@ export const Tile = memo(function Tile({ def }: { def: TileDef }) {
           )}
         </div>
       )}
-      <div style={{ fontSize: sm(12), lineHeight: 1.2, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0, marginTop: derived ? 'auto' : undefined,
+      <div style={{ fontSize: m.text, lineHeight: `${m.line}px`, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0, marginTop: derived ? 'auto' : undefined,
         color: level ? c.ink : noteWarn ? t.alarm : t.fg2 }}>
         {missing ? def.missingNote ?? 'not in address map' : note || ' '}
       </div>

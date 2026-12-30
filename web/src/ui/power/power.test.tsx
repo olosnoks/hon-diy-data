@@ -135,4 +135,14 @@ describe('F5 Power', () => {
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Drive' })).toBeTruthy());
     await waitFor(() => expect((screen.getByRole('combobox', { name: 'Drive' }) as HTMLSelectElement).value).not.toBe(''));
   });
+
+  it('opens an earlier drive from the drive list', async () => {
+    await act(async () => { render(<PowerScreen />); });
+    await waitFor(() => expect((screen.getByRole('combobox', { name: 'Drive' }) as HTMLSelectElement).value).not.toBe(''));
+    await act(async () => { fireEvent.click(screen.getByTestId('power-open-drive')); });
+    const dialog = await screen.findByRole('dialog', { name: 'Open a drive in Power' });
+    expect(dialog).toBeTruthy();
+    await act(async () => { fireEvent.keyDown(dialog, { key: 'Escape' }); });
+    expect(screen.queryByRole('dialog', { name: 'Open a drive in Power' })).toBeNull();
+  });
 });

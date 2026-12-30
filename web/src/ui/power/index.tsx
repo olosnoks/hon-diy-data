@@ -28,6 +28,8 @@ import CellView from './CellMap';
 import { curveData, curveOptions, traceData, traceOptions, type Overlay } from './charts';
 import { UPlotChart } from './UPlotChart';
 import { useDrive } from './useDrive';
+import { DrivePicker } from '../replay/DrivePicker';
+import { useDriveSource } from '../replay/source';
 import { DriveSelect, Empty, H2, inputStyle, Swatch } from './widgets';
 
 type Tab = 'curve' | 'trace' | 'cells';
@@ -330,13 +332,25 @@ export default function PowerScreen() {
   const t = useTheme();
   const focus = useSession((s) => s.powerFocus);
   const ds = useDrive(focus?.drive ?? null);
+  const { source } = useDriveSource();
+  // earlier drives: the same list Replay opens from (date, length, stalls, search), every day on file
+  const [picking, setPicking] = useState(false);
   const header = (
-    <div style={{ marginBottom: 6 }}>
+    <div style={{ marginBottom: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
       <DriveSelect t={t} drives={ds.drives} value={ds.name} onChange={ds.open} live={ds.live} recording={ds.recording} onLive={ds.follow} />
+      <Btn t={t} testId="power-open-drive" onClick={() => setPicking(true)} style={{ width: '100%' }}>Earlier drives…</Btn>
       {ds.live && <div data-testid="power-live" style={{ fontSize: TYPE.label, color: t.ok, fontWeight: 700 }}>LIVE: pulls from this drive appear as you make them. Pick a drive to look at an old one.</div>}
       {ds.loading && <div style={{ fontSize: TYPE.label, color: t.fg2 }}>Loading…</div>}
       {ds.error && <div style={{ fontSize: TYPE.label, color: t.alarm }}>{ds.error}</div>}
     </div>
   );
-  return <PowerView t={t} drive={ds.drive} focus={focus && focus.drive === ds.name ? focus : null} header={header} />;
+  return (
+    <>
+      <PowerView t={t} drive={ds.drive} focus={focus && focus.drive === ds.name ? focus : null} header={header} />
+      {picking && (
+        <DrivePicker source={source} theme={t} title="Open a drive in Power" onClose={() => setPicking(false)}
+          onOpen={(name) => { setPicking(false); ds.open(name); }} />
+      )}
+    </>
+  );
 }

@@ -147,6 +147,8 @@ export default function EventsScreen() {
 
   const totalS = (data?.drives ?? []).reduce((s, d) => s + d.info.durationS, 0);
   // chips: as high as a finger needs, but narrower than a full button so a row holds more of them
+  // the four actions share one row on the radio: less padding at the sides there
+  const act: CSSProperties | undefined = ch.touch ? { padding: '0 12px' } : undefined;
   const chip: CSSProperties = { padding: `0 ${ch.touch ? 14 : 10}px`, fontSize: ch.touch ? TYPE.body : TYPE.label, flexShrink: 0 };
   const menuItem = (on: boolean, last = false): CSSProperties => ({
     display: 'flex', alignItems: 'center', minHeight: ch.hit, boxSizing: 'border-box', textAlign: 'left', padding: '4px 14px',
@@ -231,11 +233,12 @@ export default function EventsScreen() {
               <Timeline drive={drive} event={sel} theme={t} />
             </figure>
             <div style={{ display: 'flex', gap: ch.gap, flexWrap: 'wrap', position: 'relative', flexShrink: 0 }}>
-              <Btn t={t} primary onClick={() => openInReplay(sel.drive, sel.t)}>Open in Replay (F4)</Btn>
-              <Btn t={t} onClick={() => showOnMap(sel.drive, sel.t)} disabled={!drive.gps.t.length}
+              {/* no F4 on the radio: the key's name shows only where there is a keyboard */}
+              <Btn t={t} primary style={act} onClick={() => openInReplay(sel.drive, sel.t)}>{ch.touch ? 'Open in Replay' : 'Open in Replay (F4)'}</Btn>
+              <Btn t={t} style={act} onClick={() => showOnMap(sel.drive, sel.t)} disabled={!drive.gps.t.length}
                 title={drive.gps.t.length ? '' : 'No GPS in this drive'}>Show on GPS map</Btn>
-              <Btn t={t} onClick={() => { setEditing(sel.id); setVerdictMenu(false); }}>{notes[sel.id] ? 'Edit the note' : 'Add a note'}</Btn>
-              <button type="button" style={btnStyle(t, { hit: ch.hit, pressed: verdictMenu })} aria-expanded={verdictMenu} onClick={() => setVerdictMenu((v) => !v)}>Change verdict</button>
+              <Btn t={t} style={act} onClick={() => { setEditing(sel.id); setVerdictMenu(false); }}>{notes[sel.id] ? 'Edit the note' : 'Add a note'}</Btn>
+              <button type="button" style={{ ...btnStyle(t, { hit: ch.hit, pressed: verdictMenu }), ...act }} aria-expanded={verdictMenu} onClick={() => setVerdictMenu((v) => !v)}>Change verdict</button>
               {verdictMenu && (
                 <div role="menu" aria-label="Verdict" style={{ position: 'absolute', bottom: ch.hit + 8, right: 0, background: t.panel, border: `1px solid ${t.rule}`, borderLeft: `4px solid ${t.accent}`,
                   display: 'flex', flexDirection: 'column', minWidth: 220, maxHeight: '70vh', overflowY: 'auto', zIndex: 10 }}>

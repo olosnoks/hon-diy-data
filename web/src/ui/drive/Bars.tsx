@@ -1,6 +1,6 @@
 /**
  * F2 bars, as two panels in the Map view's look (accent rail, cut corner, a
- * big mono readout over a thin bar): rpm vs idle target, and the launch
+ * big mono readout over a thin bar, the title always whole): rpm vs idle target, and the launch
  * margin: rpm − idle target on a −300…+700 rpm scale, red below −150, yellow
  * −150…0 (desktop tiles.py IdleBar "launch"), with the low of the last launch
  * under it. The bar fills from the target to the rpm; a readout in a warning
@@ -43,18 +43,21 @@ function Tick({ frac, color, title }: { frac: number; color: string; title?: str
   return <div title={title} style={{ position: 'absolute', left: `calc(${frac * 100}% - 2px)`, top: -5, bottom: -5, width: 4, background: color }} />;
 }
 
-function Frame({ t, title, right, level = 0, stale, children, foot, under, testid }: {
+function Frame({ t, title, right, level = 0, stale, children, foot, under, testid, long }: {
   t: Theme; title: string; right: string; level?: Level; stale?: boolean; children: ReactNode; foot: ReactNode; under?: ReactNode; testid: string;
+  /** a long readout ("1209 / 5330 · -4121"): one size down on touch, so the whole title fits beside it */
+  long?: boolean;
 }) {
   const ch = useChrome();
   const c = levelColours(t, level, 'transparent');
-  const size = ch.touch ? TYPE.value : 24;
+  const size = ch.touch ? (long ? 24 : TYPE.value) : 24;
   return (
     <section data-testid={testid} data-level={level || undefined}
       style={{ ...panelStyle(t, { rail: level === 2 ? t.alarm : level === 1 ? t.warn : undefined }), flex: '1 1 0', padding: `${ch.pad}px 16px ${ch.pad}px 12px`, display: 'flex', flexDirection: 'column', gap: 7 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, minWidth: 0 }}>
-        <span data-testid={`${testid}-title`} style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase', color: t.fg2, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
-        <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexShrink: 0, padding: level ? '1px 8px' : undefined, background: level ? c.bg : undefined, color: c.ink }}>
+      {/* the title is never cut: if the readout leaves it no room, the readout drops to its own line under it */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 10, rowGap: 2, minWidth: 0 }}>
+        <span data-testid={`${testid}-title`} style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase', color: t.fg2, whiteSpace: 'nowrap', flexShrink: 0 }}>{title}</span>
+        <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexShrink: 0, marginLeft: 'auto', padding: level ? '1px 8px' : undefined, background: level ? c.bg : undefined, color: c.ink }}>
           {level > 0 && <Shape level={level as 1 | 2} size={Math.round(size * 0.6)} color={c.ink} />}
           <span data-testid={`${testid}-readout`} style={{ fontFamily: FONTS.mono, fontSize: size, fontWeight: 800, lineHeight: 1.05, letterSpacing: '-0.03em', whiteSpace: 'nowrap' }}>{right}</span>
         </span>
@@ -75,7 +78,7 @@ export function IdleTargetBar() {
   // the engine is turning under the stall line (live/IdleBar)
   const inZone = rpm !== null && rpm > 50 && rpm < STALL_ZONE;
   return (
-    <Frame t={t} testid="drive-idle-bar" title="RPM vs idle target" right={right} level={inZone ? 1 : 0} stale={rpm === null}
+    <Frame t={t} testid="drive-idle-bar" title="RPM vs idle target" right={right} long level={inZone ? 1 : 0} stale={rpm === null}
       foot={<><span>{IDLE_LO}</span><span>yellow = stall zone</span><span>{IDLE_HI}</span></>}>
       <Band from={0} to={idleFrac(STALL_ZONE)} color={t.warn} />
       {rpm !== null && target !== null && <Fill zero={idleFrac(target)} frac={idleFrac(rpm)} color={inZone ? t.warn : t.accent} />}
