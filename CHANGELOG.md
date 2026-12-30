@@ -9,6 +9,10 @@ against the simulators and the host builds of the firmware cores.
 
 ## Unreleased
 
+- **Offline maps for the UK** (F8 Setup → Map): seven files (England in four parts, Scotland, Wales, Northern
+  Ireland), 80 to 310 MB each, in the same list as the US states. They need no app update: the list comes from the
+  site. The files were cut and checked on a PC; none has been opened on a radio in the UK yet.
+
 ### Version 0.4.0
 
 - **Every screen has the Map view's look**: dark panels with an accent rail, big figures with a thin bar under them, a

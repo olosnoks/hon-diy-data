@@ -1,6 +1,6 @@
 /**
- * Setup > Map: a file per US state, kept on the radio, so the map works with no internet (CarPlay on).
- * The states are rows in a scrolling panel: one that is on the radio has a green stripe and a ticked
+ * Setup > Map: a file per region (each US state, and the UK in seven parts), kept on the radio, so the map
+ * works with no internet (CarPlay on). The regions are rows in a scrolling panel: one that is on the radio has a green stripe and a ticked
  * box, the others an empty box; Download / Delete are finger sized. A running download shows its
  * percent over a thin bar.
  */
@@ -42,7 +42,7 @@ export function MapTab(props: { confirm: Confirm; load?: () => Promise<MapCatalo
       <div style={{ ...mono, fontSize: TYPE.body, fontWeight: 700, letterSpacing: '-0.01em', marginBottom: 6 }} data-testid="map-status">
         {Object.keys(m.installed).length ? `${Object.keys(m.installed).length} on the radio, ${sizeText(used)}` : 'None on the radio yet'}{free !== null ? ` · ${sizeText(free)} free` : ''}
       </div>
-      <Note style={{ marginTop: 0 }}>Pick your states and download them once on Wi-Fi (CarPlay off). After that the map needs no internet. Streets down to house level.</Note>
+      <Note style={{ marginTop: 0 }}>Pick the states or regions you drive in and download them once on Wi-Fi (CarPlay off). After that the map needs no internet. Streets down to house level.</Note>
       {m.active && (
         <div style={{ display: 'flex', alignItems: 'center', gap: ch.gap + 4, marginBottom: 12, padding: '8px 12px', background: t.sunk, borderLeft: `4px solid ${t.accent}` }}>
           <div role="status" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -89,7 +89,7 @@ export function MapTab(props: { confirm: Confirm; load?: () => Promise<MapCatalo
       </div>
       {missing.length > 1 && (
         <div style={{ marginTop: 14 }}>
-          <Btn t={t} testId="map-all" disabled={!fits(all)} style={{ whiteSpace: 'normal' }} onClick={() => { if (props.confirm(`Download the other ${missing.length} states? ${sizeText(all)}.`)) downloadMaps(catalog!, missing); }}>
+          <Btn t={t} testId="map-all" disabled={!fits(all)} style={{ whiteSpace: 'normal' }} onClick={() => { if (props.confirm(`Download the other ${missing.length} maps? ${sizeText(all)}.`)) downloadMaps(catalog!, missing); }}>
             Download all the others ({sizeText(all)}){fits(all) ? '' : ': not enough room'}
           </Btn>
         </div>

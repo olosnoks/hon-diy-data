@@ -48,5 +48,12 @@
 {"id":"wa","name":"Washington","bytes":274959707,"sha256":"51bb6b7f61a1f90eeb45361dea34f9244b80ed0c14ae1c6df8303f28dd7ddbdb"},
 {"id":"wv","name":"West Virginia","bytes":162335177,"sha256":"88691740533baaa2c2b3594958e7301fd5c96e7aec2b2aec1db40d68e1364a84"},
 {"id":"wi","name":"Wisconsin","bytes":245153054,"sha256":"0a15c788dcf7eb4fdb3a0062c02c70c97bd555e2050d4c2f797dae9a5e57ea48"},
-{"id":"wy","name":"Wyoming","bytes":133326943,"sha256":"dbfb74e08b9398dff6b9cf93a212ec568ae86de4da38996c25bb5479d15c125a"}
+{"id":"wy","name":"Wyoming","bytes":133326943,"sha256":"dbfb74e08b9398dff6b9cf93a212ec568ae86de4da38996c25bb5479d15c125a"},
+{"id":"ba","name":"UK: England, North","bytes":251175308,"sha256":"4a17c251b5b950e07d60b7c6452f0b69f4822933216e04b52d2e9e59623b971a"},
+{"id":"bm","name":"UK: England, Midlands and East","bytes":307887544,"sha256":"776b41bee5cdb74cf9ae727a0afa80e4a8598414a56da7f89024ee89134154ea"},
+{"id":"bl","name":"UK: England, South East and London","bytes":251509909,"sha256":"392351dbdb4e860c23d520842906cee5684c4bad014bb36820d3db4d3645c91d"},
+{"id":"bx","name":"UK: England, South West","bytes":158867664,"sha256":"803808231d6b1c182fbd8894a687a08698965f96b3c8c192342eb79e65613551"},
+{"id":"bn","name":"UK: Northern Ireland","bytes":82593278,"sha256":"0d015d743e6b0bcf61676b1853a4f6243db839c0b2764e6231ebeb969f576e21"},
+{"id":"bs","name":"UK: Scotland","bytes":267462747,"sha256":"4cf522a4701c3b567cc04847af826df0464c3c277fd632f2632f39386b8718af"},
+{"id":"bw","name":"UK: Wales","bytes":130091229,"sha256":"4a36229cbf3491c127fa490e04a97991b80aa627156484d77192eb5d0bbddc25"}
 ]}

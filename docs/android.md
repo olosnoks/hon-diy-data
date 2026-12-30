@@ -154,8 +154,8 @@ browser's downloads.)
   while CarPlay is on. A drive counts as sent once Drive has read the file;
   check Drive itself to see that the upload finished.
 - **Offline maps (0.3.0 and newer):** **F8 Setup → Map**, then **Download** next to
-  each state you drive in. Do it on Wi-Fi with CarPlay off; after that the map
-  needs no internet. Most states are 50 to 500 MB. A download that is cut off
+  each state you drive in (the UK is in the list too, in seven parts). Do it on Wi-Fi
+  with CarPlay off; after that the map needs no internet. Most are 50 to 500 MB. A download that is cut off
   goes on from where it stopped when you tap Download again. **Delete** frees the space.
 - **Map view (0.3.0 and newer):** F2 Drive → **Map view** fills the screen with the
   map and puts the readings over it. **−** and **+** zoom, **3D** switches to a flat
