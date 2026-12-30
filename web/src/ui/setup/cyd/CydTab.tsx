@@ -4,11 +4,18 @@
  * Status, SD card (browse, download, upload, delete), Config (HANDHELD.CFG
  * as a form or as text), Map (push the address map; upload the offline road
  * map with resume), Console, Install firmware.
+ *
+ * It wears the shared look of ui/kit (the Map view's): the connection bar and
+ * each block are panels with an accent rail, the status values are mono
+ * figures under a caps label (a value that is wrong fills with the alarm
+ * colour and says NO), progress is a big percentage over a kit Meter, and
+ * every button, row, select and input is useChrome().hit high.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BAUDS, checkImage, CHIP_NAME, DEFAULT_BAUD, eta, type FlashProgress } from '../../../core/cyd/flash';
-import { Button, Card, Check, downloadFile, mono, Note, ProgressBlock, readFileAsBytes, Select, TextArea, TextInput, useTheme } from '../../bytes/controls';
+import { Button, Card, downloadFile, mono, Note, readFileAsBytes, Select, TextArea, TextInput, useTheme } from '../../bytes/controls';
+import { levelColours, Meter, Panel, panelStyle, Toggle, TYPE, useChrome } from '../../kit';
 import type { CydClient, CydPortChoice, CydState } from './client';
 import {
   canRemove, cfgParse, cfgProblems, cfgSetValue, DEFAULT_CFG, fmtBytes, fmtDur, KNOWN_KEYS, progressText, splitPath, statusRows, uploadTarget,
@@ -27,8 +34,61 @@ interface Ctx { client: CydClient; connected: boolean; info: Record<string, stri
 
 const now = () => performance.now() / 1000;
 
+/** Progress of a transfer or of flashing: percentage, stage, a kit Meter and a detail line. A failure fills with the alarm colour (the stage says Failed too). */
+function Progress({ stage, pct, detail, kind }: Prog) {
+  const t = useTheme();
+  const ch = useChrome();
+  const level = kind === 'err' ? 2 : 0;
+  const c = levelColours(t, level, t.sunk);
+  return (
+    <div role="status" data-kind={kind || undefined}
+      style={{ ...panelStyle(t, { level, rail: kind === 'ok' ? t.ok : c.rail, cut: false }), background: c.bg, display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8, padding: '6px 12px 9px' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+        <span style={{ ...mono, fontSize: TYPE.value, fontWeight: 800, lineHeight: 1.05, letterSpacing: '-0.03em' }}>{pct === null ? '' : `${Math.round(pct)}%`}</span>
+        <span style={{ fontSize: ch.touch ? TYPE.title : TYPE.body, fontWeight: 700 }}>{stage}</span>
+      </div>
+      <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
+        <Meter t={t} frac={pct === null ? 0.3 : pct / 100} level={level} color={kind === 'ok' ? t.ok : t.accent} height={ch.touch ? 10 : 8} />
+      </div>
+      {detail && <span style={{ color: c.ink2, fontSize: TYPE.label, fontWeight: 600 }}>{detail}</span>}
+    </div>
+  );
+}
+
+/** One status value in the kit Stat's shape (caps label, mono figure); the test id stays on the value alone.
+ *  A wrong value fills with the alarm colour while the handheld is connected (`live`); before that it is only red text. */
+function StatCell({ label, value, good, live }: { label: string; value: string; good: boolean | null; live: boolean }) {
+  const t = useTheme();
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.fg2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
+      <span data-testid={`stat-${label}`} style={{ ...mono, display: 'inline-block', maxWidth: '100%', boxSizing: 'border-box', fontSize: TYPE.title, fontWeight: 800, lineHeight: 1.25, letterSpacing: '-0.02em',
+        whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+        ...(good === false && live ? { background: t.alarm, color: t.onAlarm, padding: '0 6px' } : { color: good === true ? t.ok : good === false ? t.alarm : value.startsWith('--') ? t.fg2 : t.fg }) }}>{value}</span>
+    </div>
+  );
+}
+
+/** A verdict line ("OK ...", "NO ...", or nothing chosen yet): a sunk strip whose rail says which; NO fills with the alarm colour. */
+function Verdict({ text, testId }: { text: string; testId: string }) {
+  const t = useTheme();
+  const no = text.startsWith('NO');
+  const c = levelColours(t, no ? 2 : 0, t.sunk);
+  return (
+    <pre data-testid={testId} style={{ ...mono, ...panelStyle(t, { level: no ? 2 : 0, rail: text.startsWith('OK') ? t.ok : no ? c.rail : t.rule, cut: false }), background: c.bg,
+      fontSize: TYPE.label, fontWeight: 700, whiteSpace: 'pre-wrap', margin: 0, padding: '7px 12px' }}>{text}</pre>
+  );
+}
+
+/** The browser's own file chooser, as high as the other controls. */
+function filePick(t: ReturnType<typeof useTheme>, ch: { touch: boolean; hit: number }) {
+  return { boxSizing: 'border-box', minHeight: ch.hit, padding: `${Math.max(4, (ch.hit - 28) / 2)}px 10px`, background: t.bg, color: t.fg, border: `2px solid ${t.rule}`,
+    fontSize: ch.touch ? 16 : 14, fontWeight: 600, maxWidth: '100%' } as const;
+}
+
 function Status({ ctx }: { ctx: Ctx }) {
   const t = useTheme();
+  const ch = useChrome();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [st, setSt] = useState<Record<string, any>>({});
   const [info, setInfo] = useState('Not connected.');
@@ -52,21 +112,19 @@ function Status({ ctx }: { ctx: Ctx }) {
   const sections = [...new Set(rows.map((r) => r[0]))];
   return (
     <div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 10 }}>
-        {sections.map((sec) => (
-          <div key={sec} style={{ border: `2px solid ${t.rule}`, background: t.panel, padding: '8px 12px' }}>
-            <div style={{ color: t.fg2, fontWeight: 600, marginBottom: 4 }}>{sec.toUpperCase()}</div>
-            {rows.filter((r) => r[0] === sec).map(([, label, value, good]) => (
-              <div key={label} style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: 8 }}>
-                <span style={{ color: t.fg2 }}>{label}</span>
-                <span data-testid={`stat-${label}`} style={{ ...mono, fontWeight: 700, color: good === true ? t.ok : good === false ? t.alarm : value.startsWith('--') ? t.fg2 : t.fg }}>{value}</span>
-              </div>
-            ))}
-          </div>
-        ))}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: ch.gap + 2 }}>
+        {sections.map((sec) => {
+          const mine = rows.filter((r) => r[0] === sec);
+          return (
+            <Panel key={sec} t={t} title={sec.toUpperCase()} rail={ctx.connected && mine.some((r) => r[3] === false) ? t.alarm : t.accent}
+              bodyStyle={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px 14px', padding: '8px 12px 10px', alignContent: 'start' }}>
+              {mine.map(([, label, value, good]) => <StatCell key={label} label={label} value={value} good={good} live={ctx.connected} />)}
+            </Panel>
+          );
+        })}
       </div>
       <Note>{info}</Note>
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div style={{ display: 'flex', gap: ch.gap, flexWrap: 'wrap' }}>
         <Button disabled={!ctx.connected} onClick={() => void ctx.run(() => ctx.client.mark()).then(() => ctx.say('Marker set on the handheld'), (e) => ctx.say(String(e.message)))}>Drop a marker</Button>
         <Button disabled={!ctx.connected} onClick={() => void ctx.run(() => ctx.client.setTime()).then((r) => ctx.say(r === 'ok' ? 'Clock set from this PC' : 'The handheld keeps GPS time: clock not changed'), (e) => ctx.say(String(e.message)))}>Set clock from this PC</Button>
         <Button disabled={!ctx.connected} onClick={() => { if (ctx.confirm('Restart the handheld now?')) void ctx.run(() => ctx.client.reboot()).then(() => ctx.say('The handheld is restarting'), (e) => ctx.say(String(e.message))); }}>Restart handheld</Button>
@@ -79,6 +137,7 @@ interface Node { path: string; name: string; dir: boolean; size: number; mtime: 
 
 function Files({ ctx }: { ctx: Ctx }) {
   const t = useTheme();
+  const ch = useChrome();
   const [root, setRoot] = useState<Node | null>(null);
   const [sel, setSel] = useState<Node | null>(null);
   const [prog, setProg] = useState<Prog | null>(null);
@@ -133,14 +192,16 @@ function Files({ ctx }: { ctx: Ctx }) {
     const on = sel === n;
     rows.push(
       <tr key={n.path + depth} onClick={() => setSel(n)} onDoubleClick={() => n.dir && void expand(n)} aria-selected={on}
-        style={{ background: on ? t.accent : depth % 2 ? t.sunk : 'transparent', color: on ? t.onAccent : t.fg, cursor: 'pointer' }}>
-        <td style={{ ...mono, paddingLeft: 6 + depth * 18 }}>
+        style={{ height: ch.hit, background: on ? t.accent : depth % 2 ? t.sunk : 'transparent', color: on ? t.onAccent : t.fg, cursor: 'pointer', touchAction: 'manipulation',
+          borderBottom: `1px solid ${t.line}` }}>
+        <td style={{ ...mono, fontWeight: 700, padding: 0, paddingLeft: 8 + depth * (ch.touch ? 26 : 18), borderLeft: `5px solid ${on ? t.onAccent : n.dir ? t.accent : 'transparent'}` }}>
           {n.dir && <button aria-label={`${n.open ? 'close' : 'open'} ${n.name}`} onClick={(e) => { e.stopPropagation(); void expand(n); }}
-            style={{ ...mono, background: 'transparent', color: 'inherit', border: 'none', cursor: 'pointer', width: 18 }}>{n.open ? '▾' : '▸'}</button>}
+            style={{ ...mono, background: 'transparent', color: 'inherit', border: 'none', cursor: 'pointer', padding: 0, width: ch.touch ? 48 : 26, height: ch.hit, fontSize: ch.touch ? 22 : 15,
+              verticalAlign: 'middle', touchAction: 'manipulation' }}>{n.open ? '▾' : '▸'}</button>}
           {n.name}
         </td>
-        <td style={{ ...mono, textAlign: 'right' }}>{n.dir ? '' : fmtBytes(n.size)}</td>
-        <td style={mono}>{n.mtime ? new Date(n.mtime * 1000).toISOString().slice(0, 16).replace('T', ' ') : ''}</td>
+        <td style={{ ...mono, fontWeight: 700, textAlign: 'right', padding: '0 12px' }}>{n.dir ? '' : fmtBytes(n.size)}</td>
+        <td style={{ ...mono, padding: '0 12px' }}>{n.mtime ? new Date(n.mtime * 1000).toISOString().slice(0, 16).replace('T', ' ') : ''}</td>
       </tr>,
     );
     if (n.open) (n.children ?? []).forEach((c) => walk(c, depth + 1));
@@ -148,24 +209,32 @@ function Files({ ctx }: { ctx: Ctx }) {
   if (root) walk(root, 0);
   return (
     <div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+      <div style={{ display: 'flex', gap: ch.gap, marginBottom: 8, flexWrap: 'wrap' }}>
         <Button disabled={!ctx.connected} onClick={reload}>Refresh</Button>
         <Button kind="primary" disabled={!ctx.connected || !sel || sel.dir} onClick={() => void download()}>Download</Button>
         <Button disabled={!ctx.connected} onClick={() => fileInput.current?.click()}>Upload</Button>
         <Button disabled={!ctx.connected || !sel || sel.dir} onClick={() => void del()}>Delete</Button>
         <input ref={fileInput} type="file" hidden aria-label="file to upload" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} />
       </div>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14, border: `2px solid ${t.rule}` }}>
-        <thead><tr style={{ background: t.sunk, textAlign: 'left' }}><th style={{ padding: 6 }}>Name</th><th style={{ textAlign: 'right' }}>Size</th><th>Modified</th></tr></thead>
-        <tbody>{rows}</tbody>
-      </table>
-      {prog && <ProgressBlock {...prog} />}
+      <div style={{ ...panelStyle(t, { cut: false }), overflow: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: ch.touch ? TYPE.body : 14 }}>
+          <thead>
+            <tr style={{ background: t.sunk, textAlign: 'left', fontSize: TYPE.tiny, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.fg2, borderBottom: `1px solid ${t.line}` }}>
+              <th style={{ padding: '7px 12px', fontWeight: 800 }}>Name</th><th style={{ padding: '7px 12px', fontWeight: 800, textAlign: 'right' }}>Size</th><th style={{ padding: '7px 12px', fontWeight: 800 }}>Modified</th>
+            </tr>
+          </thead>
+          <tbody>{rows}</tbody>
+        </table>
+      </div>
+      {prog && <Progress {...prog} />}
       <Note>Upload writes to MAP/ and the two settings files (HANDHELD.CFG, HANDHELD.MAP); delete works in MAP/ and DRIVES/. The drive being recorded cannot be read or deleted: end it first.</Note>
     </div>
   );
 }
 
 function Config({ ctx }: { ctx: Ctx }) {
+  const t = useTheme();
+  const ch = useChrome();
   const [text, setText] = useState(DEFAULT_CFG);
   const [mode, setMode] = useState<'form' | 'raw'>('form');
   const [prog, setProg] = useState<Prog | null>(null);
@@ -193,31 +262,35 @@ function Config({ ctx }: { ctx: Ctx }) {
   };
   return (
     <div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-        <Button active={mode === 'form'} onClick={() => setMode('form')}>Form</Button>
-        <Button active={mode === 'raw'} onClick={() => setMode('raw')}>Raw text</Button>
+      <div style={{ display: 'flex', gap: ch.gap, marginBottom: 8, flexWrap: 'wrap' }}>
+        <span style={{ display: 'inline-flex' }}>
+          <Button active={mode === 'form'} onClick={() => setMode('form')}>Form</Button>
+          <Button active={mode === 'raw'} onClick={() => setMode('raw')} style={{ marginLeft: -2 }}>Raw text</Button>
+        </span>
         <Button disabled={!ctx.connected} onClick={() => void read()}>Read from handheld</Button>
         <Button kind="primary" disabled={!ctx.connected} onClick={() => void write()}>Write to handheld</Button>
         <Button onClick={() => setText(DEFAULT_CFG)}>Defaults</Button>
         <Button disabled={!ctx.connected} onClick={() => { if (ctx.confirm('Restart the handheld now?')) void ctx.run(() => ctx.client.reboot()).then(() => ctx.say('The handheld is restarting')); }}>Restart handheld</Button>
       </div>
       {mode === 'raw' ? <TextArea aria-label="HANDHELD.CFG" value={text} onChange={setText} rows={24} /> : (
-        <div style={{ display: 'grid', gridTemplateColumns: '160px 260px 1fr', gap: '6px 10px', alignItems: 'center' }}>
+        <div style={{ ...panelStyle(t, { cut: false }), display: 'grid', gridTemplateColumns: '160px 260px 1fr', gap: '6px 12px', alignItems: 'center', padding: ch.pad + 2 }}>
           {entries.map((e) => [
-            <span key={`${e.key}k`} style={{ ...mono, fontWeight: 700 }}>{e.key}</span>,
+            <span key={`${e.key}k`} style={{ ...mono, fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 800 }}>{e.key}</span>,
             <TextInput key={`${e.key}v`} aria-label={e.key} monospace value={e.enabled ? e.value : ''} placeholder={e.enabled ? '' : "(not set: the handheld's own default)"}
               onChange={(v) => setText(cfgSetValue(text, e.key, v.trim(), !!v.trim()))} />,
             <Note key={`${e.key}c`} style={{ margin: 0 }}>{e.comment}</Note>,
           ])}
         </div>
       )}
-      {prog && <ProgressBlock {...prog} />}
+      {prog && <Progress {...prog} />}
       <Note>Read the file from the handheld, change it, write it back. The handheld checks the file (length and checksum) before it replaces the old one, which it keeps as HANDHELD.CBK. Settings are used from the next power-up.</Note>
     </div>
   );
 }
 
 function MapPush({ ctx, mapText, mapLabel }: { ctx: Ctx; mapText: string; mapLabel: string }) {
+  const t = useTheme();
+  const ch = useChrome();
   const [prog, setProg] = useState<Prog | null>(null);
   const [roadProg, setRoadProg] = useState<Prog | null>(null);
   const [files, setFiles] = useState<Array<[string, Uint8Array]>>([]);
@@ -270,16 +343,16 @@ function MapPush({ ctx, mapText, mapLabel }: { ctx: Ctx; mapText: string; mapLab
       <Card title="Address map → HANDHELD.MAP">
         <Note style={{ margin: 0 }}>Pushes the map in use ({mapLabel}) to the handheld, so it decodes the same channels and accepts relay frames (it checks the map hash).</Note>
         <div style={{ marginTop: 8 }}><Button kind="primary" disabled={!ctx.connected} onClick={() => void push()}>Push the address map</Button></div>
-        {prog && <ProgressBlock {...prog} />}
+        {prog && <Progress {...prog} />}
       </Card>
       <Card title="Offline road map (MAP folder)">
-        <input type="file" multiple aria-label="MAP folder files" onChange={(e) => void choose(e.target.files)} />
-        <pre style={{ ...mono, fontSize: 13, whiteSpace: 'pre-wrap' }} data-testid="road-summary">{summary}</pre>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <input type="file" multiple aria-label="MAP folder files" onChange={(e) => void choose(e.target.files)} style={filePick(t, ch)} />
+        <div style={{ margin: '8px 0' }}><Verdict text={summary} testId="road-summary" /></div>
+        <div style={{ display: 'flex', gap: ch.gap, flexWrap: 'wrap' }}>
           <Button kind="primary" disabled={!ctx.connected || !files.length || running} onClick={() => void upload()}>Upload map</Button>
           <Button disabled={!running} onClick={() => ctx.client.cancel()}>Cancel</Button>
         </div>
-        {roadProg && <ProgressBlock {...roadProg} />}
+        {roadProg && <Progress {...roadProg} />}
         <Note>Sent over the fast binary link, each file is checked before it replaces the old one, and an interrupted upload carries on from what the handheld already holds when you press Upload again.</Note>
       </Card>
     </div>
@@ -288,6 +361,7 @@ function MapPush({ ctx, mapText, mapLabel }: { ctx: Ctx; mapText: string; mapLab
 
 function Console({ ctx, lines, clear, add }: { ctx: Ctx; lines: string[]; clear: () => void; add: (t: string) => void }) {
   const t = useTheme();
+  const ch = useChrome();
   const [line, setLine] = useState('');
   const [follow, setFollow] = useState(true);
   const box = useRef<HTMLPreElement>(null);
@@ -301,15 +375,15 @@ function Console({ ctx, lines, clear, add }: { ctx: Ctx; lines: string[]; clear:
   };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-        <Check checked={follow} onChange={setFollow}>Follow</Check>
+      <div style={{ display: 'flex', gap: ch.gap + 4, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ width: ch.touch ? 160 : 124, flexShrink: 0 }}><Toggle t={t} label="Follow" checked={follow} onChange={setFollow} /></span>
         <Button onClick={clear}>Clear</Button>
         <Button onClick={() => downloadFile(`handheld-console-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.log`, lines.join('\n') + '\n', 'text/plain')}>Save to file</Button>
       </div>
-      <pre ref={box} data-testid="cyd-console" style={{ ...mono, fontSize: 13, background: t.bg, border: `2px solid ${t.rule}`, height: 360, overflow: 'auto', margin: 0, padding: 8 }}>{lines.join('\n')}</pre>
-      <div style={{ display: 'flex', gap: 8 }}>
+      <pre ref={box} data-testid="cyd-console" style={{ ...mono, ...panelStyle(t, { cut: false }), fontSize: TYPE.label, lineHeight: 1.4, background: t.bg, height: 360, overflow: 'auto', margin: 0, padding: '8px 10px' }}>{lines.join('\n')}</pre>
+      <div style={{ display: 'flex', gap: ch.gap }}>
         <TextInput aria-label="console line" value={line} onChange={setLine} onEnter={send} monospace disabled={!ctx.connected}
-          placeholder="a line to send, e.g.  HL STAT   (it goes out as typed; replies appear above)" style={{ flex: 1 }} />
+          placeholder="a line to send, e.g.  HL STAT   (it goes out as typed; replies appear above)" style={{ flex: 1, minWidth: 0 }} />
         <Button kind="primary" disabled={!ctx.connected} onClick={send}>Send</Button>
       </div>
     </div>
@@ -317,6 +391,8 @@ function Console({ ctx, lines, clear, add }: { ctx: Ctx; lines: string[]; clear:
 }
 
 function Install({ ctx, setFlashing }: { ctx: Ctx; setFlashing: (on: boolean) => void }) {
+  const t = useTheme();
+  const ch = useChrome();
   const [image, setImage] = useState<{ name: string; data: Uint8Array } | null>(null);
   const [guard, setGuard] = useState('No image chosen.');
   const [baud, setBaud] = useState(String(DEFAULT_BAUD));
@@ -352,16 +428,16 @@ function Install({ ctx, setFlashing }: { ctx: Ctx; setFlashing: (on: boolean) =>
     } catch (e) { setProg({ stage: 'Failed', pct: null, detail: (e as Error).message, kind: 'err' }); } finally { setRunning(false); setFlashing(false); }
   };
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <input type="file" accept=".bin" aria-label="firmware image" onChange={(e) => void choose(e.target.files?.[0])} />
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <span>Speed</span>
+    <div style={{ ...panelStyle(t, { cut: false, rail: running ? t.warn : t.accent }), display: 'flex', flexDirection: 'column', gap: 8, padding: ch.pad + 2 }}>
+      <input type="file" accept=".bin" aria-label="firmware image" onChange={(e) => void choose(e.target.files?.[0])} style={{ ...filePick(t, ch), alignSelf: 'flex-start' }} />
+      <div style={{ display: 'flex', gap: ch.gap, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.fg2 }}>Speed</span>
         <Select aria-label="flash speed" value={baud} onChange={setBaud} options={BAUDS.map((b) => [String(b), `${b} baud`] as const)} />
         <Button kind="primary" disabled={!ctx.connected || !image || running} onClick={() => void install()}>Install</Button>
         <Button disabled={!running} onClick={() => ctx.client.cancel()}>Cancel</Button>
       </div>
-      <pre style={{ ...mono, fontSize: 13, whiteSpace: 'pre-wrap', margin: 0 }} data-testid="install-guard">{guard}</pre>
-      {prog && <ProgressBlock {...prog} />}
+      <Verdict text={guard} testId="install-guard" />
+      {prog && <Progress {...prog} />}
       <Note>The tab lets go of the serial port while the board is flashed and connects again once it has restarted. Only an ESP32-S3 is written: another chip is refused before anything is erased. If the board will not enter its bootloader, hold BOOT, tap RESET, release BOOT, and press Install again. Connect first (so the tab knows the port).</Note>
     </div>
   );
@@ -370,6 +446,7 @@ function Install({ ctx, setFlashing }: { ctx: Ctx; setFlashing: (on: boolean) =>
 export function CydTab(props: { client: CydClient | null; mapText: string; mapLabel: string; confirm?: Confirm; ecuPort?: string;
   onHello?: (info: Record<string, string>) => void }) {
   const t = useTheme();
+  const ch = useChrome();
   const { client } = props;
   const confirm = props.confirm ?? ((text: string) => window.confirm(text));
   const [view, setView] = useState<View>('status');
@@ -412,9 +489,9 @@ export function CydTab(props: { client: CydClient | null; mapText: string; mapLa
   };
   const stateText = { connected: `Connected  ${detail}`, connecting: `Connecting  ${detail}`, flashing: 'Installing firmware', disconnected: 'Not connected' }[state];
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span style={{ fontWeight: 700 }}>Port</span>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: ch.gap, minHeight: 0 }}>
+      <div style={{ ...panelStyle(t, { cut: false, rail: connected ? t.ok : state === 'disconnected' ? t.rule : t.warn }), display: 'flex', gap: ch.gap, alignItems: 'center', flexWrap: 'wrap', padding: `${ch.pad - 2}px ${ch.pad + 2}px` }}>
+        <span style={{ fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.fg2 }}>Port</span>
         <Select aria-label="CYD port" value={port} disabled={state !== 'disconnected'} onChange={setPort} style={{ minWidth: 320 }}
           options={(ports.length ? ports : [{ id: port, label: port || '(no port)' }]).map((p) => [p.id, p.label] as const)} />
         {client.requestPort && (
@@ -426,14 +503,18 @@ export function CydTab(props: { client: CydClient | null; mapText: string; mapLa
         )}
         <Button disabled={state !== 'disconnected'} onClick={() => void client.ports().then(setPorts)}>Rescan</Button>
         <Button kind="primary" disabled={state === 'connecting' || state === 'flashing' || !port} onClick={() => void toggle()}>{connected ? 'Disconnect' : 'Connect'}</Button>
-        <span data-testid="cyd-state" style={{ fontWeight: 700 }}>{stateText}</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, boxSizing: 'border-box', minHeight: ch.hit, padding: '0 12px', background: t.sunk, border: `1px solid ${t.line}`,
+          fontSize: ch.touch ? TYPE.body : TYPE.label, minWidth: 0 }}>
+          <span aria-hidden style={{ ...mono, fontWeight: 800, color: connected ? t.ok : state === 'disconnected' ? t.fg2 : t.warn }}>{connected ? '■' : state === 'disconnected' ? '□' : '▲'}</span>
+          <span data-testid="cyd-state" style={{ fontWeight: 800, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{stateText}</span>
+        </span>
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 0 }} role="tablist" aria-label="CYD views">
+      <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: 4, paddingLeft: 2, paddingBottom: 4, borderBottom: `1px solid ${t.line}` }} role="tablist" aria-label="CYD views">
         {VIEWS.map(([k, label]) => (
-          <Button key={k} active={view === k} onClick={() => setView(k)} style={{ borderRight: 'none' }}>{label}</Button>
+          <Button key={k} active={view === k} onClick={() => setView(k)} style={{ marginLeft: -2 }}>{label}</Button>
         ))}
       </div>
-      {msg && <Note style={{ color: t.fg }} >{msg}</Note>}
+      {msg && <Note style={{ color: t.fg, margin: 0, padding: '7px 12px', background: t.sunk, borderLeft: `4px solid ${t.warn}`, fontWeight: 600 }} >{msg}</Note>}
       <div style={{ minHeight: 0 }}>
         {view === 'status' && <Status ctx={ctx} />}
         {view === 'files' && <Files ctx={ctx} />}

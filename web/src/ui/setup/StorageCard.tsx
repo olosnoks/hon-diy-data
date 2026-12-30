@@ -4,10 +4,17 @@
  * stops), and purging by hand. Nothing here ever deletes the drive being
  * recorded, the newest drive, or a drive marked Keep (or with notes or
  * tags); a drive that caught a stall goes only when the box says so.
+ *
+ * It wears the shared look (ui/kit): the figures are Stats with a Meter under
+ * the database's size (its share of the size limit, or of the room on the
+ * device when no size limit is set), filled with the warning colour while the
+ * drives are over the limits. The purge buttons sit in their own block with
+ * an alarm rail and ask before they delete, as before.
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { RetentionPolicy } from '../../core/store/library';
-import { Button, Card, Check, mono, Note, Select, useTheme } from '../bytes/controls';
+import { Meter, panelStyle, Stat, TYPE, useChrome, type Level } from '../kit';
+import { Button, Card, Check, Note, Select, useTheme } from '../bytes/controls';
 import type { Confirm } from './cyd/CydTab';
 import type { PurgeResult, StorageControl, StorageUsage } from './deps';
 import { retentionOf, useStorageLimits } from './settings';
@@ -35,15 +42,26 @@ export function planText(p: PurgeResult): string {
 }
 
 function Row(props: { label: string; children: React.ReactNode }) {
+  const ch = useChrome();
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 12, alignItems: 'center', marginBottom: 8 }}>
-      <span style={{ fontWeight: 700 }}>{props.label}</span><div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{props.children}</div>
+    <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 12, alignItems: 'center', marginBottom: ch.gap, minHeight: ch.hit }}>
+      <span style={{ fontWeight: 700, fontSize: ch.touch ? TYPE.body : TYPE.label }}>{props.label}</span><div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{props.children}</div>
     </div>
   );
 }
 
+/** "123.4 MB" as the figure and its unit. */
+function parts(bytes: number): [string, string] {
+  const [v = '', u = ''] = sizeText(bytes).split(' ');
+  return [v, u];
+}
+
+/** Read by a screen reader and the tests, not drawn: the Stats beside it show the same figures. */
+const UNSEEN: React.CSSProperties = { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' };
+
 export function StorageCard(props: { storage: StorageControl | null; confirm: Confirm }) {
   const t = useTheme();
+  const ch = useChrome();
   const limits = useStorageLimits();
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   const [msg, setMsg] = useState('');
@@ -75,15 +93,45 @@ export function StorageCard(props: { storage: StorageControl | null; confirm: Co
   };
   const extra: RetentionPolicy = stalls ? { keepCaptures: false } : {};
 
+  // the look: over the limits (as the line under the selects says) is the warning
+  const over = !!pending?.names.length;
+  const level: Level = over ? 1 : 0;
+  const size = ch.touch ? TYPE.value : 22;
+  const free = usage && usage.freeBytes !== null && usage.freeBytes !== undefined ? usage.freeBytes : null;
+  const limitBytes = limits.maxTotalMb > 0 ? limits.maxTotalMb * 1e6 : null;
+  const room = usage ? limitBytes ?? (free !== null ? usage.dbBytes + free : null) : null;
+  const frac = usage && room ? usage.dbBytes / room : null;
+  const db = usage ? parts(usage.dbBytes) : null;
+  const fr = free !== null ? parts(free) : null;
+
   return (
     <Card title="Storage" right={<Button onClick={refresh} testId="storage-refresh">Refresh</Button>}>
-      <div style={{ ...mono, marginBottom: 10 }} data-testid="storage-usage">
-        {usage ? [
-          `${sizeText(usage.dbBytes)} in ${usage.drives} drive${usage.drives === 1 ? '' : 's'}`,
-          usage.oldestUnix ? `oldest ${new Date(usage.oldestUnix * 1000).toISOString().slice(0, 10)}` : '',
-          usage.kept ? `${usage.kept} kept (Keep, notes or a stall)` : '',
-          usage.freeBytes !== null && usage.freeBytes !== undefined ? `${sizeText(usage.freeBytes)} free on this device` : '',
-        ].filter(Boolean).join(' · ') : 'The drive store is not connected in this build.'}
+      <div style={{ position: 'relative', marginBottom: ch.gap + 2 }}>
+        <div style={usage ? UNSEEN : { fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 600, color: t.fg2 }} data-testid="storage-usage">
+          {usage ? [
+            `${sizeText(usage.dbBytes)} in ${usage.drives} drive${usage.drives === 1 ? '' : 's'}`,
+            usage.oldestUnix ? `oldest ${new Date(usage.oldestUnix * 1000).toISOString().slice(0, 10)}` : '',
+            usage.kept ? `${usage.kept} kept (Keep, notes or a stall)` : '',
+            usage.freeBytes !== null && usage.freeBytes !== undefined ? `${sizeText(usage.freeBytes)} free on this device` : '',
+          ].filter(Boolean).join(' · ') : 'The drive store is not connected in this build.'}
+        </div>
+        {usage && db && (
+          <div aria-hidden style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: `${ch.gap}px ${ch.gap * 2}px`, alignItems: 'start' }}>
+            <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <Stat t={t} label="Database" value={db[0]} unit={db[1]} size={size} level={level}
+                note={`in ${usage.drives} drive${usage.drives === 1 ? '' : 's'}`} />
+              {frac !== null && <Meter t={t} frac={frac} color={over ? t.warn : undefined} />}
+              {frac !== null && room !== null && (
+                <span style={{ fontSize: TYPE.tiny, fontWeight: 600, color: t.fg2 }}>
+                  {Math.round(Math.min(9.99, frac) * 100)}% of {limitBytes !== null ? `the ${sizeText(room)} limit` : 'the room on this device'}
+                </span>
+              )}
+            </div>
+            {usage.oldestUnix ? <Stat t={t} label="Oldest" value={new Date(usage.oldestUnix * 1000).toISOString().slice(0, 10)} size={size} /> : null}
+            {usage.kept ? <Stat t={t} label="Kept" value={usage.kept} size={size} note="Keep, notes or a stall" /> : null}
+            {fr ? <Stat t={t} label="Free" value={fr[0]} unit={fr[1]} size={size} note="on this device" /> : null}
+          </div>
+        )}
       </div>
 
       <Row label="Largest database">
@@ -97,28 +145,36 @@ export function StorageCard(props: { storage: StorageControl | null; confirm: Co
       </Row>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <Button disabled={!storage || !policy || busy || !pending?.names.length} onClick={() => void purge(policy!, 'The limits above')} testId="storage-apply">Apply the limits now</Button>
-        <span style={{ fontSize: 13, color: t.fg2 }} data-testid="storage-pending">
-          {!policy ? 'No limit set: nothing is deleted by itself.'
-            : pending?.names.length ? `Over the limits by ${planText(pending)}: deleted when the next recording stops, or now.`
-              : 'Within the limits.'}
+        <span data-level={level || undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: over ? 800 : 600,
+          ...(over ? { background: t.warn, color: t.onWarn, padding: '4px 10px' } : { color: t.fg2 }) }}>
+          {over && <span aria-hidden>▲</span>}
+          <span data-testid="storage-pending">
+            {!policy ? 'No limit set: nothing is deleted by itself.'
+              : pending?.names.length ? `Over the limits by ${planText(pending)}: deleted when the next recording stops, or now.`
+                : 'Within the limits.'}
+          </span>
         </span>
       </div>
       <Note>With a limit set, the oldest drives are deleted when the app starts and whenever a recording stops, until the limits hold.
         Never the drive being recorded, the newest drive, a drive marked Keep in Replay&apos;s drive list (or with notes), or a drive that caught a stall.</Note>
 
-      <div style={{ borderTop: `1px solid ${t.rule}`, margin: '10px 0 8px' }} />
-      <Row label="Purge old drives">
-        <Select aria-label="purge drives older than" value={purgeAge} options={PURGE_AGES} onChange={setPurgeAge} />
-        <Button kind="danger" disabled={!storage || busy} testId="storage-purge-age"
-          onClick={() => void purge({ maxAgeDays: Number(purgeAge), ...extra }, `Drives older than ${PURGE_AGES.find(([k]) => k === purgeAge)![1]}`)}>Delete older drives…</Button>
-      </Row>
-      <Row label="Purge everything">
-        <Button kind="danger" disabled={!storage || busy} testId="storage-purge-all"
-          onClick={() => void purge({ maxDrives: 0, ...extra }, 'Every drive except the newest and the kept ones')}>Delete all but the newest…</Button>
-      </Row>
-      <Check checked={stalls} onChange={setStalls}>Purging also deletes drives that caught a stall (not ones marked Keep)</Check>
+      <div style={{ ...panelStyle(t, { rail: t.alarm, cut: false }), background: t.sunk, margin: `${ch.gap + 2}px 0 ${ch.gap}px`, padding: `${ch.pad}px ${ch.pad + 4}px ${ch.pad - 4}px` }}>
+        <Row label="Purge old drives">
+          <Select aria-label="purge drives older than" value={purgeAge} options={PURGE_AGES} onChange={setPurgeAge} />
+          <Button kind="danger" disabled={!storage || busy} testId="storage-purge-age"
+            onClick={() => void purge({ maxAgeDays: Number(purgeAge), ...extra }, `Drives older than ${PURGE_AGES.find(([k]) => k === purgeAge)![1]}`)}>Delete older drives…</Button>
+        </Row>
+        <Row label="Purge everything">
+          <Button kind="danger" disabled={!storage || busy} testId="storage-purge-all"
+            onClick={() => void purge({ maxDrives: 0, ...extra }, 'Every drive except the newest and the kept ones')}>Delete all but the newest…</Button>
+        </Row>
+        <Check checked={stalls} onChange={setStalls}>Purging also deletes drives that caught a stall (not ones marked Keep)</Check>
+      </div>
       <Note>Export hondalog.db above first if you want the drives on the laptop. Each purge asks before it deletes and says how much it frees.</Note>
-      {msg && <Note style={{ color: msg.startsWith('NO') ? t.alarm : t.fg }}>{msg}</Note>}
+      {msg && (
+        <Note style={{ margin: '8px 0 2px', padding: '6px 10px', fontWeight: 700, borderLeft: `4px solid ${msg.startsWith('NO') ? t.onAlarm : msg.startsWith('OK') ? t.ok : t.rule}`,
+          ...(msg.startsWith('NO') ? { background: t.alarm, color: t.onAlarm } : { background: t.sunk, color: t.fg }) }}>{msg}</Note>
+      )}
     </Card>
   );
 }

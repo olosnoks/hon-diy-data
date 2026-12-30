@@ -12,8 +12,10 @@
  * The web adds to the desktop table the worked-out channels a driver wants in
  * view (baro, RPM rate, injector duty, fuel flow, AFR estimate, battery sag),
  * and sizes the tiles to fill the screen: COLUMNS places the groups, a group
- * with nothing to show is left out, and fitTiles picks each group's tile
- * columns and text scale from the room it has.
+ * with nothing to show is left out, groupBasis and groupWeight give each
+ * group the height its rows need plus a share of the spare, and fitTiles
+ * picks each group's tile columns and text scale from the room it has
+ * (tileMetrics / tileHeight are the tile's real sizes, shared with Tile.tsx).
  */
 import type { SessionData } from '../../core/session';
 import { gearOfRatio } from '../../core/analysis/gear';
@@ -289,35 +291,104 @@ export function groupShown(group: GroupDef, s: Pick<Ctx, 'channels'>): boolean {
   return tilesFor(group, s.channels).length > 0;
 }
 
-/** The share of its column's height a group asks for. */
-export function groupWeight(group: GroupDef, tiles: number): number {
-  return Math.max(1, tiles) / 3 + (group.idleBar ? 0.8 : 0) + 0.4;
+/** What a group's own frame takes, in design pixels (index.tsx draws exactly this): the title line, the tile
+ *  box's padding and gap, and the idle bar (IdleBar.tsx: 64 high, 33 on a short screen). */
+export function groupFrame(compact = false): { head: number; padX: number; padY: number; gap: number; idleBar: number } {
+  return compact ? { head: 25, padX: 6, padY: 4, gap: 4, idleBar: 33 } : { head: 27, padX: 10, padY: 6, gap: 6, idleBar: 64 };
 }
 
-/** A tile's size at scale 1, in design pixels (label, value, sparkline, note). */
-export const TILE_BASE = { w: 132, h: 86 };
-export const TILE_BASE_COMPACT = { w: 120, h: 62 };
+/** The fewest tile rows a group can do with: its tiles four across. */
+export function groupRows(tiles: number): number {
+  return Math.ceil(Math.max(1, tiles) / 4);
+}
+
+/** The share of its column's spare height a group asks for: one part per tile row, so the rows of a column
+ *  come out the same height (the idle bar is in groupBasis: a fixed height, not a share). */
+export function groupWeight(group: GroupDef, tiles: number): number {
+  return groupRows(group.tiles.length ? tiles : 0);
+}
+
+/** The height a group must have before any spare is shared out: its frame, its idle bar and its rows at
+ *  the smallest tile. With this as the flex basis no group is squeezed under its rows while another has spare. */
+export function groupBasis(group: GroupDef, tiles: number, compact = false): number {
+  const f = groupFrame(compact), rows = groupRows(tiles);
+  return 2 + f.head + (group.idleBar ? f.idleBar : 0) + 2 * f.padY + rows * tileHeight(MIN_SCALE, compact) + f.gap * (rows - 1);
+}
+
+/** A tile's width at scale 1, in design pixels, and its height on the old straight-line model (kept for the
+ *  width; the height that counts is tileHeight). */
+export const TILE_BASE = { w: 132, h: 96 };
+export const TILE_BASE_COMPACT = { w: 120, h: 70 };
 export const MAX_SCALE = 2.4;
 /** A crowded group draws its tiles this much smaller before it starts to scroll. */
 export const MIN_SCALE = 0.72;
+
+/** The sizes Tile.tsx draws with at a scale, so the tile and the fit use the same numbers. `tight` is the
+ *  short-screen set (also used by a crowded group, scale under 1). Small text never goes under 12 px. */
+export interface TileMetrics { tight: boolean; small: number; text: number; line: number; value: number; valueLine: number; padY: number; gap: number; meter: number; spark: number }
+export function tileMetrics(scale: number, compact = false): TileMetrics {
+  const tight = compact || scale < 1;
+  const small = 1 + (scale - 1) * 0.5;          // the small text grows half as fast as the tile
+  const text = Math.max(12, 12 * small);
+  const value = (compact ? 19 : 24) * scale;
+  return {
+    tight, small, text, line: text * (tight ? 1.15 : 1.2), value, valueLine: value * (tight ? 1.05 : 1.1),
+    padY: tight ? 5 : 9, gap: tight ? 0 : 2, meter: (tight ? 4 : 5) + 2, spark: Math.max(tight ? 10 : 14, 11 * small),
+  };
+}
+
+/** The height of the tallest tile at a scale: border, padding, label, value, range bar, sparkline, note
+ *  (one px to spare). A label on two lines needs one `line` more. */
+export function tileHeight(scale: number, compact = false): number {
+  const m = tileMetrics(scale, compact);
+  return Math.ceil(2 + m.padY + 4 * m.gap + 2 * m.line + Math.max(m.valueLine, m.line) + m.meter + m.spark + 1);
+}
+
+/** The largest scale whose tile is at most rowH high; under MIN_SCALE when not even the smallest tile fits. */
+function scaleForHeight(rowH: number, compact: boolean): number {
+  const least = tileHeight(MIN_SCALE, compact);
+  if (rowH < least) return (MIN_SCALE * Math.max(0, rowH)) / least;
+  if (tileHeight(MAX_SCALE, compact) <= rowH) return MAX_SCALE;
+  let lo = MIN_SCALE, hi = MAX_SCALE;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    if (tileHeight(mid, compact) <= rowH) lo = mid; else hi = mid;
+  }
+  return lo;
+}
 
 export interface TileFit { cols: number; rows: number; scale: number }
 
 /**
  * Tile columns and text scale for n tiles in a w x h box: the column count
  * (1 to 4) whose tiles can be drawn largest, between MIN_SCALE (then the
- * group scrolls) and MAX_SCALE. No room known (w or h 0): three columns, scale 1.
+ * group scrolls) and MAX_SCALE. The width is judged against TILE_BASE.w, the
+ * height against what the tile really draws (tileHeight), so a row that is
+ * said to fit does fit. Where two counts come out the same (six tiles as
+ * 3 x 2 or 4 x 2) the fewer columns win: wider tiles, room for the labels,
+ * no empty cells. No room known (w or h 0): three columns, scale 1.
  */
 export function fitTiles(n: number, w: number, h: number, gap: number, compact = false): TileFit {
   const base = compact ? TILE_BASE_COMPACT : TILE_BASE;
   if (n <= 0 || w <= 0 || h <= 0) return { cols: 3, rows: Math.max(1, Math.ceil(n / 3)), scale: 1 };
   let best: TileFit = { cols: 3, rows: Math.ceil(n / 3), scale: 0 };
-  for (let cols = Math.min(4, n); cols >= 1; cols--) {
+  for (let cols = 1; cols <= Math.min(4, n); cols++) {
     const rows = Math.ceil(n / cols);
-    const scale = Math.min((w - gap * (cols - 1)) / cols / base.w, (h - gap * (rows - 1)) / rows / base.h);
+    const scale = Math.min((w - gap * (cols - 1)) / cols / base.w, scaleForHeight((h - gap * (rows - 1)) / rows, compact));
     if (scale > best.scale + 1e-6) best = { cols, rows, scale };
   }
   return { ...best, scale: Math.min(MAX_SCALE, Math.max(MIN_SCALE, best.scale)) };
+}
+
+/** How the rows of a fitted group are laid out in a box h high: `rowPx` null = the rows share the box (they
+ *  fit); a number = the rows are that high and the group scrolls, whole rows, nothing cut. `wrap` = the rows
+ *  have a spare line, so a long label may take two. Not measured yet (h 0): rows as high as their tiles. */
+export function tileRows(fit: TileFit, h: number, gap: number, compact = false): { measured: boolean; rowPx: number | null; wrap: boolean } {
+  if (h <= 0) return { measured: false, rowPx: null, wrap: false };
+  const need = tileHeight(fit.scale, compact);
+  const rowH = (h - gap * (fit.rows - 1)) / fit.rows;
+  if (rowH < need) return { measured: true, rowPx: need, wrap: false };
+  return { measured: true, rowPx: null, wrap: rowH >= need + tileMetrics(fit.scale, compact).line };
 }
 
 const isFlagSpec = (spec: Ctx['channels'][string]['spec']): boolean => spec.kind === 'flag';

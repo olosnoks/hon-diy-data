@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { DriveInfo } from '../../core/types';
 import { FONTS, type Theme } from '../theme';
+import { TYPE, btnStyle, panelStyle, rowStyle, useChrome } from '../kit';
 import { clock, day, pickerLength } from './fmt';
 import { drivesChanged, type DriveSource } from './source';
 
@@ -93,6 +94,7 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
   const [selectName, setSelectName] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const file = useRef<HTMLInputElement>(null);
+  const ch = useChrome();
 
   const refresh = () => source.listDrives().then(setAll, (e: unknown) => { setAll([]); setMessage(`Cannot list drives: ${String(e)}`); });
   useEffect(() => { void refresh(); search.current?.focus(); }, [source]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -176,10 +178,10 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
     else if (e.key === 'Delete' && e.target !== search.current && canDelete) { setAsking(current); e.preventDefault(); }
   };
 
-  const btn = (primary = false) => ({
-    fontFamily: FONTS.sans, fontSize: 14, fontWeight: 700, padding: '8px 18px', cursor: 'pointer',
-    border: `2px solid ${primary ? t.accent : t.rule}`, background: primary ? t.accent : t.bg, color: primary ? t.onAccent : t.fg,
-  });
+  const btn = (o: { primary?: boolean; pressed?: boolean; danger?: boolean; disabled?: boolean } = {}) => btnStyle(t, { hit: ch.hit, ...o });
+  // the columns: the name, when it started, how long it ran, then the notes
+  const nameW = 300, startW = 190, lenW = 84;
+  const head = { fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase' as const, color: t.fg2 };
 
   let empty = message;
   if (all && !rows.length && !message) {
@@ -189,48 +191,58 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
   return (
     <div role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKey}
       style={{ position: 'absolute', inset: 0, zIndex: 1000, background: t.bg + 'E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div style={{ width: 'min(860px, 96%)', height: 'min(520px, 94%)', background: t.bg, border: `2px solid ${t.rule}`, padding: 16,
-        display: 'flex', flexDirection: 'column', gap: 10, boxSizing: 'border-box', fontFamily: FONTS.sans, color: t.fg }}>
-        <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: '0.04em' }}>{title}</div>
+      <div style={{ ...panelStyle(t, { cut: false }), width: ch.touch ? 'min(1000px, 97%)' : 'min(860px, 96%)', height: ch.touch ? 'min(660px, 97%)' : 'min(520px, 94%)',
+        padding: ch.touch ? 14 : 16, display: 'flex', flexDirection: 'column', gap: ch.gap, fontFamily: FONTS.sans }}>
+        <div style={{ fontSize: TYPE.title, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase' }}>{title}</div>
         <input ref={search} value={query} placeholder="Search drives, notes, markers" aria-label="Search drives"
           onChange={(e) => { setQuery(e.target.value); setSel(0); }}
-          style={{ fontFamily: FONTS.sans, fontSize: 15, fontWeight: 500, padding: '6px 10px', background: t.bg, color: t.fg, border: `2px solid ${t.accent}`, outline: 'none' }} />
-        <div role="listbox" aria-label="Drives" style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', border: `2px solid ${t.rule}` }}>
-          <div style={{ display: 'flex', position: 'sticky', top: 0, background: t.sunk, borderBottom: `2px solid ${t.rule}`, fontSize: 13, fontWeight: 700, padding: '4px 8px' }}>
-            <span style={{ width: 300 }}>Drive</span><span style={{ width: 180 }}>Started</span><span style={{ width: 80 }}>Length</span><span>Notes</span>
+          style={{ fontFamily: FONTS.sans, fontSize: ch.touch ? TYPE.title : TYPE.body, fontWeight: 600, minHeight: ch.hit, boxSizing: 'border-box', padding: '4px 12px', flexShrink: 0,
+            background: t.sunk, color: t.fg, border: `2px solid ${t.accent}`, outline: 'none' }} />
+        <div role="listbox" aria-label="Drives" style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', background: t.bg, border: `1px solid ${t.line}` }}>
+          <div style={{ ...head, display: 'flex', gap: 10, position: 'sticky', top: 0, zIndex: 1, background: t.sunk, borderBottom: `1px solid ${t.line}`, padding: '6px 12px 5px 17px' }}>
+            <span style={{ width: nameW, flexShrink: 0 }}>Drive</span><span style={{ width: startW, flexShrink: 0 }}>Started</span><span style={{ width: lenW, flexShrink: 0 }}>Length</span><span>Notes</span>
           </div>
           {rows.map((r, i) => {
             const on = r === current;
             const d = r.info;
+            const stall = d.kind === 'stall' || r.stalls > 0;
             const flags = d.kind === 'drive'
-              ? [...(r.stalls ? [`${r.stalls} stall${r.stalls !== 1 ? 's' : ''}`] : []), ...(d.status !== 'ok' ? [d.status] : []),
-                ...(d.keep ? ['keep'] : []), ...(d.reason ? [d.reason] : [])]
+              ? [...(d.status !== 'ok' ? [d.status] : []), ...(d.keep ? ['keep'] : []), ...(d.reason ? [d.reason] : [])]
               : [d.reason ?? ''];
             return (
-              <div key={d.name} role="option" aria-selected={on} data-name={d.name}
+              <div key={d.name} role="option" aria-selected={on} data-name={d.name} data-stall={stall || undefined}
                 onClick={() => setSel(i)} onDoubleClick={() => onOpen(d.name)}
-                style={{ display: 'flex', alignItems: 'center', padding: '5px 8px', fontSize: 14, fontWeight: 500, cursor: 'pointer',
-                  background: on ? t.accent : i % 2 ? t.sunk : t.bg, color: on ? t.onAccent : t.fg }}>
-                <span style={{ width: 300, paddingLeft: r.nested ? 24 : 0, fontFamily: FONTS.mono, fontSize: 13,
-                  color: on ? t.onAccent : d.kind === 'stall' ? t.alarm : undefined, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</span>
-                <span style={{ width: 180 }}>{day(d.startedUnix)} {clock(d.startedUnix)}</span>
-                <span style={{ width: 80 }}>{pickerLength(d.durationS)}</span>
-                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{flags.filter(Boolean).join(' · ')}</span>
+                style={{ ...rowStyle(t, { hit: ch.hit, selected: on, colour: stall ? t.alarm : undefined }), fontSize: ch.touch ? TYPE.body : TYPE.label, userSelect: 'none' }}>
+                <span style={{ width: nameW, flexShrink: 0, boxSizing: 'border-box', paddingLeft: r.nested ? 22 : 0, fontFamily: FONTS.mono, fontWeight: r.nested ? 600 : 800, letterSpacing: '-0.02em',
+                  color: d.kind === 'stall' ? t.alarm : r.nested ? t.fg2 : undefined, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</span>
+                <span style={{ width: startW, flexShrink: 0, whiteSpace: 'nowrap', color: t.fg2 }}>
+                  {day(d.startedUnix)} <span style={{ fontFamily: FONTS.mono, fontWeight: 800, letterSpacing: '-0.02em', color: t.fg }}>{clock(d.startedUnix)}</span>
+                </span>
+                <span style={{ width: lenW, flexShrink: 0, whiteSpace: 'nowrap', fontFamily: FONTS.mono, fontWeight: 800, letterSpacing: '-0.02em' }}>{pickerLength(d.durationS)}</span>
+                <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, color: t.fg2 }}>
+                  {d.kind === 'drive' && r.stalls > 0 && (
+                    <span style={{ flexShrink: 0, padding: '2px 8px', background: t.alarm, color: t.onAlarm, fontWeight: 800, whiteSpace: 'nowrap' }}>
+                      <span aria-hidden>▲ </span>{`${r.stalls} stall${r.stalls !== 1 ? 's' : ''}`}
+                    </span>
+                  )}
+                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{flags.filter(Boolean).join(' · ')}</span>
+                </span>
               </div>
             );
           })}
         </div>
-        <div aria-live="polite" style={{ fontSize: 14, fontWeight: 500, minHeight: 20, color: t.fg2 }}>{all === null ? 'Loading…' : empty}</div>
+        <div aria-live="polite" style={{ fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 600, minHeight: 20, flexShrink: 0, color: t.fg2 }}>{all === null ? 'Loading…' : empty}</div>
         {asking ? (
-          <div role="alertdialog" aria-label={askingKeep ? 'Marked keep' : 'Delete'} style={{ border: `2px solid ${t.alarm}`, padding: 12, display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
-            <div style={{ whiteSpace: 'pre-wrap', fontSize: 14 }}>{askingKeep ? keepQuestion(asking.info.name) : deleteQuestion(asking)}</div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <div role="alertdialog" aria-label={askingKeep ? 'Marked keep' : 'Delete'}
+            style={{ ...panelStyle(t, { rail: t.alarm, cut: false }), borderColor: t.alarm, padding: 12, display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
+            <div style={{ whiteSpace: 'pre-wrap', fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 600 }}>{askingKeep ? keepQuestion(asking.info.name) : deleteQuestion(asking)}</div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexShrink: 0 }}>
               <button type="button" style={btn()} onClick={closeAsk} autoFocus>Cancel</button>
-              <button type="button" style={{ ...btn(), borderColor: t.alarm, background: t.alarm, color: t.onAlarm }} onClick={() => void doDelete(asking)}>Delete</button>
+              <button type="button" style={btn({ danger: true })} onClick={() => void doDelete(asking)}>Delete</button>
             </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
             {canImport && (
               <>
                 <button type="button" style={btn()} onClick={() => file.current?.click()}
@@ -239,15 +251,15 @@ export function DrivePicker({ source, theme: t, title, onOpen, onClose, exclude 
                   onChange={(e) => void onImport(e.target.files?.[0])} />
               </>
             )}
-            {source.deleteDrive && <button type="button" style={btn()} disabled={!canDelete} onClick={() => current && setAsking(current)}>Delete…</button>}
+            {source.deleteDrive && <button type="button" style={btn({ disabled: !canDelete })} disabled={!canDelete} onClick={() => current && setAsking(current)}>Delete…</button>}
             {source.setKeep && (
-              <button type="button" style={btn(!!(canKeep && current?.info.keep))} disabled={!canKeep} aria-pressed={!!(canKeep && current?.info.keep)}
+              <button type="button" style={btn({ pressed: !!(canKeep && current?.info.keep), disabled: !canKeep })} disabled={!canKeep} aria-pressed={!!(canKeep && current?.info.keep)}
                 title="Keep this drive: it is never pruned, and deleting it asks twice"
                 onClick={() => current && void toggleKeep(current)}>Keep</button>
             )}
             <div style={{ flexGrow: 1 }} />
             <button type="button" style={btn()} onClick={onClose}>Cancel</button>
-            <button type="button" style={btn(true)} disabled={!current} onClick={() => current && onOpen(current.info.name)}>Open</button>
+            <button type="button" style={btn({ primary: true, disabled: !current })} disabled={!current} onClick={() => current && onOpen(current.info.name)}>Open</button>
           </div>
         )}
       </div>

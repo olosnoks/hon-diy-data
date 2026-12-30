@@ -1,6 +1,12 @@
 /**
  * F6 GPS map (port of hondalog/ui/screens/gpsmap.py).
  *
+ * The map fills the screen's area under the top bar. The view tabs, a line
+ * that says what the map shows and the "Hide panels" button float over its
+ * top edge; the drive list, colours, cursor figures, track, pins, exports and
+ * tile settings float on the right as glass panels that the button hides to
+ * see the whole map (shown at start).
+ *
  * Two views:
  * - Drive: the track of the chosen drive, coloured by speed, RPM, MAP, AFR or
  *   any other channel, every stall, near-stall, link dropout, alarm and mark
@@ -13,13 +19,14 @@
  * what the screen shows). No position ever leaves the device: the only
  * requests are tile URLs, and those can be switched off.
  */
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { LoadedDrive } from '../../core/types';
 import { openInReplay, useSession, type UnitSystem } from '../../core/session';
 import { useTheme } from '../shell/useTheme';
 import { FONTS, type Theme } from '../theme';
 import { useDriveSource, type DriveSource } from '../replay/source';
-import { Button, DriveSelect, Empty, H2, Row, Section, Tabs } from '../power/widgets';
+import { Btn, btnStyle, INK, Meter, Panel, panelStyle, rowStyle, Seg, Stat, TYPE, useChrome } from '../kit';
+import { DriveSelect, Empty } from '../power/widgets';
 import { useDrive } from '../power/useDrive';
 import { exportDrive, speedChannel, channelSeries, channelUnits, type GeoFormat } from './geo/exporters';
 import { DIV_RAMP, SEQ_RAMP, valueRange } from './geo/ramps';
@@ -122,6 +129,9 @@ export function GpsView(props: GpsViewProps) {
   const [kinds, setKinds] = useState<'stalls' | 'all'>('stalls');
   const [selected, setSelected] = useState(-1);
   const [loadingPins, setLoadingPins] = useState(false);
+  /** the floating panels over the map: shown at start, hidden to see the whole map */
+  const [panels, setPanels] = useState(true);
+  const ch = useChrome();
 
   const track = useMemo(() => Track.fromDrive(drive), [drive]);
   const waypoints = useMemo(() => driveWaypoints(drive), [drive]);
@@ -214,150 +224,181 @@ export function GpsView(props: GpsViewProps) {
         : live ? `Live: following the drive being recorded, coloured by ${cid ? labelOf(drive, cid) : 'nothing'}. Pick a drive in the list to look at an old one.`
         : `Coloured by ${cid ? labelOf(drive, cid) : 'nothing (not in this drive)'}. Click the track to put the cursor there.`;
   const channels = channelsOf(drive);
-  const cursorValue = (() => {
-    if (!cursor || !drive) return ['Value', '---'];
+  /** label, text, and where the value sits in the legend's range (0..1) for the bar under it */
+  const cursorValue: [string, string, number | null] = (() => {
+    if (!cursor || !drive) return ['Value', '---', null];
     if (!cid || cid === 'gps_speed') {
       const i = Math.floor(cursor.index), f = cursor.index - i;
       const d = track.dist[i]! + (i + 1 < track.length ? (track.dist[i + 1]! - track.dist[i]!) * f : 0);
-      return ['From start', distanceText(d, units)];
+      return ['From start', distanceText(d, units), track.lengthM > 0 ? d / track.lengthM : null];
     }
     const s = channelSeries(drive, cid);
-    if (!s) return [labelOf(drive, cid), '---'];
+    if (!s) return [labelOf(drive, cid), '---', null];
     let k = -1;
     for (let j = 0; j < s.t.length && s.t[j]! <= cursor.t; j++) k = j;
-    return [labelOf(drive, cid), k >= 0 ? `${num(s.v[k]!, Math.abs(s.v[k]!) < 20 ? 1 : 0)}${colouring?.units ? ` ${colouring.units}` : ''}` : '---'];
+    if (k < 0) return [labelOf(drive, cid), '---', null];
+    const v = s.v[k]!;
+    const frac = colouring && colouring.hi > colouring.lo && Number.isFinite(v) ? (v - colouring.lo) / (colouring.hi - colouring.lo) : null;
+    return [labelOf(drive, cid), `${num(v, Math.abs(v) < 20 ? 1 : 0)}${colouring?.units ? ` ${colouring.units}` : ''}`, frac];
   })();
 
+  // ---- looks ----
+  const body: CSSProperties = { padding: '8px 12px 10px', display: 'flex', flexDirection: 'column', gap: ch.gap };
+  const card: CSSProperties = { flexShrink: 0 };
+  const small: CSSProperties = { fontSize: TYPE.label, color: t.fg2, lineHeight: 1.35 };
+  const mono: CSSProperties = { fontFamily: FONTS.mono, fontSize: TYPE.label, fontWeight: 700, letterSpacing: '-0.01em' };
+  const two: CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: `${ch.gap}px 12px` };
+  const figure = ch.touch ? 24 : 20;
+  const tight: CSSProperties = { minWidth: 0, padding: '0 6px' };
+  /** room for the map's own zoom buttons in the top left corner */
+  const leftClear = ch.pad + Math.max(ch.hit, 34) + 12;
+
   return (
-    <div style={{ height: '100%', minHeight: 0, display: 'flex', background: t.bg, color: t.fg, fontFamily: FONTS.sans }}>
-      <section aria-label="GPS map" style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', padding: '10px 14px', gap: 8 }}>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Tabs t={t} label="View" value={mode} onChange={setMode} items={[['drive', 'Drive'], ['stalls', 'All stalls']]} />
-          <span style={{ fontSize: 12.5, color: t.fg2, flex: 1, minWidth: 200 }}>{caption}</span>
+    <div style={{ position: 'relative', height: '100%', minHeight: 0, overflow: 'hidden', background: INK, color: t.fg, fontFamily: FONTS.sans }}>
+      <section aria-label="GPS map" style={{ position: 'absolute', inset: 0 }}>
+        {/* the map under everything; zIndex 0 keeps the map's own layers below the floating panels */}
+        <div style={{ position: 'absolute', inset: 0, zIndex: 0 }}>
+          <figure style={{ margin: 0, width: '100%', height: '100%', position: 'relative' }}>
+            <Suspense fallback={<Empty t={t} title="Loading the map…" />}>
+              <MapView theme={t} fetcher={tiles.fetcher} attribution={tiles.attribution}
+                track={mode === 'drive' ? track : null} values={colouring?.values ?? null} lo={colouring?.lo} hi={colouring?.hi}
+                diverging={colouring?.diverging} pins={mapPins} cursor={mode === 'drive' ? cursor : null} fitKey={fitKey}
+                onTrackClick={(tt) => setCursorT(tt)} onPinClick={onPin} />
+            </Suspense>
+          </figure>
         </div>
-        <figure style={{ margin: 0, flexGrow: 1, minHeight: 0, border: `1px solid ${t.rule}`, position: 'relative' }}>
-          <Suspense fallback={<Empty t={t} title="Loading the map…" />}>
-            <MapView theme={t} fetcher={tiles.fetcher} attribution={tiles.attribution}
-              track={mode === 'drive' ? track : null} values={colouring?.values ?? null} lo={colouring?.lo} hi={colouring?.hi}
-              diverging={colouring?.diverging} pins={mapPins} cursor={mode === 'drive' ? cursor : null} fitKey={fitKey}
-              onTrackClick={(tt) => setCursorT(tt)} onPinClick={onPin} />
-          </Suspense>
-          {!settings.online && <div style={{ position: 'absolute', top: 8, right: 8, zIndex: 500, background: t.panel, border: `1px solid ${t.rule}`, padding: '4px 8px', fontSize: 12, fontWeight: 700 }}>offline: cached tiles only</div>}
-        </figure>
+        {/* the top row floats over the map: view, what the map shows, offline, hide / show the panels */}
+        <div style={{ position: 'absolute', zIndex: 1, top: ch.pad, left: leftClear, right: ch.pad, display: 'flex', gap: ch.gap, alignItems: 'flex-start', pointerEvents: 'none' }}>
+          <div style={{ pointerEvents: 'auto', flexShrink: 0 }}>
+            <Seg t={t} tabs label="View" value={mode} onChange={setMode} items={[['drive', 'Drive'], ['stalls', 'All stalls']]} />
+          </div>
+          <div title={caption} style={{ ...panelStyle(t, { glass: true, cut: false }), pointerEvents: 'auto', flex: '0 1 auto', minHeight: ch.hit, maxHeight: ch.hit, overflow: 'hidden', display: 'flex', alignItems: 'center', padding: '0 12px' }}>
+            <span style={{ fontSize: TYPE.label, fontWeight: 600, lineHeight: 1.25, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>{caption}</span>
+          </div>
+          <div style={{ flex: '1 1 0', minWidth: 0 }} />
+          {!settings.online && (
+            <div style={{ ...panelStyle(t, { glass: true, rail: t.warn, cut: false }), pointerEvents: 'auto', flexShrink: 0, minHeight: ch.hit, display: 'flex', alignItems: 'center', padding: '0 12px', fontSize: TYPE.label, fontWeight: 700, whiteSpace: 'nowrap' }}>offline: cached tiles only</div>
+          )}
+          <button type="button" data-testid="gps-panels-toggle" aria-expanded={panels} aria-controls="gps-map-panel" onClick={() => setPanels((v) => !v)}
+            style={{ ...btnStyle(t, { hit: ch.hit, glass: true, pressed: !panels }), pointerEvents: 'auto', flexShrink: 0 }}>
+            <span aria-hidden>{panels ? '▸' : '◂'}</span>{panels ? 'Hide panels' : 'Show panels'}
+          </button>
+        </div>
       </section>
 
-      <aside aria-label="Map panel" style={{ width: 'clamp(250px, 26%, 360px)', flexShrink: 0, borderLeft: `2px solid ${t.rule}`, display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
-        <Section t={t}>{header}</Section>
+      <aside id="gps-map-panel" aria-label="Map panel"
+        style={{ position: 'absolute', zIndex: 2, top: ch.pad + ch.hit + ch.gap, right: ch.pad, bottom: 28, width: 'clamp(280px, 28%, 380px)', display: panels ? 'flex' : 'none', flexDirection: 'column', gap: ch.gap, overflowY: 'auto', overscrollBehavior: 'contain' }}>
+        {header != null && <Panel t={t} glass style={card} bodyStyle={body}>{header}</Panel>}
         {mode === 'drive' ? <>
-          <Section t={t}>
-            <H2>COLOUR</H2>
-            <Tabs t={t} label="Colour the track by" value={PRESETS.some(([k]) => k === colour) ? colour : ('' as string)} onChange={setColour}
+          <Panel t={t} glass title="COLOUR" style={card} bodyStyle={body}>
+            <Seg t={t} tabs wrap label="Colour the track by" value={PRESETS.some(([k]) => k === colour) ? colour : ('' as string)} onChange={setColour}
               items={PRESETS.map(([k, l]) => [k, l] as [string, string])} />
-            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, fontWeight: 600 }}>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: TYPE.label, fontWeight: 600 }}>
               Other channel
               <select aria-label="Other channel" value={PRESETS.some(([k]) => k === colour) ? '' : colour} onChange={(e) => e.target.value && setColour(e.target.value)}
-                style={{ flex: 1, minWidth: 0, fontFamily: FONTS.mono, fontSize: 12.5, color: t.fg, background: t.sunk, border: `1px solid ${t.line}`, minHeight: 26 }}>
+                style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', fontFamily: FONTS.mono, fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 700, color: t.fg, background: t.sunk, border: `2px solid ${t.rule}`, minHeight: ch.hit, padding: '0 6px' }}>
                 <option value="">…</option>
                 {channels.map((c) => <option key={c} value={c}>{labelOf(drive, c)}</option>)}
               </select>
             </label>
             <div aria-label="Colour legend">
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>{colouring ? `${labelOf(drive, cid)}${colouring.units ? ` (${colouring.units})` : ''}` : `${presetLabel}: not in this drive`}</div>
-              <div style={{ height: 16, border: `1px solid ${t.rule}`, background: colouring ? `linear-gradient(90deg, ${(colouring.diverging ? DIV_RAMP : SEQ_RAMP).join(', ')})` : NODATA }} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: FONTS.mono, fontSize: 12, fontWeight: 700 }}>
+              <div style={{ fontSize: TYPE.label, fontWeight: 800, marginBottom: 4 }}>{colouring ? `${labelOf(drive, cid)}${colouring.units ? ` (${colouring.units})` : ''}` : `${presetLabel}: not in this drive`}</div>
+              <div style={{ height: 14, background: colouring ? `linear-gradient(90deg, ${(colouring.diverging ? DIV_RAMP : SEQ_RAMP).join(', ')})` : NODATA }} />
+              <div style={{ ...mono, display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
                 {colouring ? [colouring.lo, (colouring.lo + colouring.hi) / 2, colouring.hi].map((v, i) => <span key={i}>{num(v, Math.abs(colouring.hi - colouring.lo) < 20 ? 1 : 0)}</span>) : <span>&nbsp;</span>}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: TYPE.label, marginTop: 4 }}>
                 <span style={{ width: 18, height: 10, background: NODATA, border: `1px solid ${t.rule}` }} /> grey = no value there
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', marginTop: 6, fontSize: 12, fontWeight: 700 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', marginTop: 6, fontSize: TYPE.label, fontWeight: 700 }}>
                 {(['stall', 'nearstall', 'dropout', 'capture', 'alarm', 'marker'] as PinKind[]).map((k) => (
                   <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><PinIcon kind={k} t={t} label={k === 'marker' ? '1' : ''} size={16} />{PIN_LABEL[k]}</span>
                 ))}
               </div>
             </div>
-          </Section>
-          <Section t={t}>
-            <H2>{atNow ? 'NOW' : 'AT THE CURSOR'}</H2>
+          </Panel>
+          <Panel t={t} glass title={atNow ? 'NOW' : 'AT THE CURSOR'} rail={atNow ? t.livePoint : undefined} style={card} bodyStyle={body}>
             {cursor ? <>
-              <Row label="Time">{signed(cursor.t)} s</Row>
-              <Row label="GPS speed">{speedText(cursor.speedKmh, units)}</Row>
-              <Row label={cursorValue[0]}>{cursorValue[1]}</Row>
-              <Row label="Heading">{Number.isFinite(cursor.heading) ? `${cursor.heading.toFixed(0)}°` : '---'}</Row>
-              <div style={{ fontFamily: FONTS.mono, fontSize: 12, fontWeight: 700 }}>{cursor.lat.toFixed(6)}, {cursor.lon.toFixed(6)}</div>
-              {props.onOpenInReplay && drive && <Button t={t} onClick={() => props.onOpenInReplay!(drive.info.name, cursor.t)}>Open in Replay</Button>}
-            </> : <div style={{ fontSize: 12.5, color: t.fg2 }}>{cursorT != null ? 'No GPS fix at that moment.' : 'Click the track or a pin.'}</div>}
-          </Section>
-          <Section t={t}>
-            <H2>TRACK</H2>
-            <Row label="Distance">{track.empty ? '---' : distanceText(track.lengthM, units)}</Row>
-            <Row label="Time">{track.empty ? '---' : track.duration >= 120 ? `${(track.duration / 60).toFixed(0)} min` : `${track.duration.toFixed(0)} s`}</Row>
-            <div style={{ fontFamily: FONTS.mono, fontSize: 12, fontWeight: 700 }}>{track.empty ? 'no GPS fixes' : `${track.length} fixes · ${track.gaps} gap${track.gaps !== 1 ? 's' : ''} over 5 s`}</div>
-          </Section>
-          <Section t={t}>
-            <H2>PINS · {waypoints.length}</H2>
-            <div role="list" aria-label="Pins" style={{ display: 'flex', flexDirection: 'column', maxHeight: 180, overflowY: 'auto' }}>
+              <div style={two}>
+                <Stat t={t} size={figure} label="Time" value={`${signed(cursor.t)} s`} />
+                <Stat t={t} size={figure} label="GPS speed" value={speedText(cursor.speedKmh, units)} />
+                <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <Stat t={t} size={figure} label={cursorValue[0]} value={cursorValue[1]} />
+                  <Meter t={t} frac={cursorValue[2]} height={5} />
+                </div>
+                <Stat t={t} size={figure} label="Heading" value={Number.isFinite(cursor.heading) ? `${cursor.heading.toFixed(0)}°` : '---'} />
+              </div>
+              <div style={mono}>{cursor.lat.toFixed(6)}, {cursor.lon.toFixed(6)}</div>
+              {props.onOpenInReplay && drive && <Btn t={t} onClick={() => props.onOpenInReplay!(drive.info.name, cursor.t)}>Open in Replay</Btn>}
+            </> : <div style={small}>{cursorT != null ? 'No GPS fix at that moment.' : 'Click the track or a pin.'}</div>}
+          </Panel>
+          <Panel t={t} glass title="TRACK" style={card} bodyStyle={body}>
+            <div style={two}>
+              <Stat t={t} size={figure} label="Distance" value={track.empty ? '---' : distanceText(track.lengthM, units)} />
+              <Stat t={t} size={figure} label="Time" value={track.empty ? '---' : track.duration >= 120 ? `${(track.duration / 60).toFixed(0)} min` : `${track.duration.toFixed(0)} s`} />
+            </div>
+            <div style={mono}>{track.empty ? 'no GPS fixes' : `${track.length} fixes · ${track.gaps} gap${track.gaps !== 1 ? 's' : ''} over 5 s`}</div>
+          </Panel>
+          <Panel t={t} glass title={`PINS · ${waypoints.length}`} style={card}>
+            <div role="list" aria-label="Pins" style={{ display: 'flex', flexDirection: 'column', maxHeight: ch.hit * 4.5, overflowY: 'auto' }}>
               {waypoints.map((w: Waypoint, i) => (
                 <button key={i} type="button" role="listitem" onClick={() => setCursorT(w.t)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 2px', background: cursorT === w.t ? t.sunk : 'transparent', color: t.fg, border: 'none', borderBottom: `1px solid ${t.line}`, cursor: 'pointer', textAlign: 'left', fontFamily: FONTS.sans }}>
-                  <PinIcon kind={w.kind} t={t} label={w.kind === 'marker' ? markLabel(w.name) : ''} />
-                  <span style={{ fontFamily: FONTS.mono, fontSize: 12, fontWeight: 700, width: 64 }}>{w.t.toFixed(1)} s</span>
-                  <span style={{ fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{w.name}</span>
+                  style={{ ...rowStyle(t, { hit: ch.hit, selected: cursorT === w.t }), flexShrink: 0, background: cursorT === w.t ? 'rgba(255,255,255,0.10)' : 'transparent' }}>
+                  <PinIcon kind={w.kind} t={t} label={w.kind === 'marker' ? markLabel(w.name) : ''} size={ch.touch ? 22 : 18} />
+                  <span style={{ ...mono, width: 68, flexShrink: 0 }}>{w.t.toFixed(1)} s</span>
+                  <span style={{ fontSize: TYPE.label, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{w.name}</span>
                 </button>
               ))}
-              {!waypoints.length && <span style={{ fontSize: 12.5, color: t.fg2 }}>No stalls, dropouts or marks in this drive.</span>}
+              {!waypoints.length && <span style={{ ...small, padding: '8px 12px 10px' }}>No stalls, dropouts or marks in this drive.</span>}
             </div>
-          </Section>
-          <Section t={t}>
-            <H2>EXPORT</H2>
+          </Panel>
+          <Panel t={t} glass title="EXPORT" style={card} bodyStyle={body}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-              <Button t={t} onClick={() => doExport('gpx')} disabled={track.empty}>GPX</Button>
-              <Button t={t} onClick={() => doExport('kml')} disabled={track.empty}>KML</Button>
-              <Button t={t} onClick={() => doExport('geojson')} disabled={track.empty}>GeoJSON</Button>
+              <Btn t={t} style={tight} onClick={() => doExport('gpx')} disabled={track.empty}>GPX</Btn>
+              <Btn t={t} style={tight} onClick={() => doExport('kml')} disabled={track.empty}>KML</Btn>
+              <Btn t={t} style={tight} onClick={() => doExport('geojson')} disabled={track.empty}>GeoJSON</Btn>
             </div>
-          </Section>
+          </Panel>
         </> : <>
-          <Section t={t}>
-            <H2>WHERE THEY HAPPEN</H2>
-            <Tabs t={t} label="Captures" value={kinds} onChange={setKinds} items={[['stalls', 'Stalls'], ['all', 'Every capture']]} />
-            <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.45 }}>{loadingPins ? 'Reading the captures…' : summary(pins, undefined, (k) => speedText(k, units), (m) => distanceText(m, units))}</div>
-          </Section>
-          <Section t={t}>
-            <H2>CAPTURES · FASTEST IN THE 30 S BEFORE</H2>
-            <div role="list" aria-label="Captures" style={{ display: 'flex', flexDirection: 'column', maxHeight: 300, overflowY: 'auto' }}>
+          <Panel t={t} glass title="WHERE THEY HAPPEN" style={card} bodyStyle={body}>
+            <Seg t={t} tabs wrap label="Captures" value={kinds} onChange={setKinds} items={[['stalls', 'Stalls'], ['all', 'Every capture']]} />
+            <div style={{ fontSize: TYPE.body, fontWeight: 700, lineHeight: 1.45 }}>{loadingPins ? 'Reading the captures…' : summary(pins, undefined, (k) => speedText(k, units), (m) => distanceText(m, units))}</div>
+          </Panel>
+          <Panel t={t} glass label="CAPTURES · FASTEST IN THE 30 S BEFORE" title={<span style={{ whiteSpace: 'normal' }}>CAPTURES · FASTEST IN THE 30 S BEFORE</span>} style={card}>
+            <div role="list" aria-label="Captures" style={{ display: 'flex', flexDirection: 'column', maxHeight: ch.hit * 5.5, overflowY: 'auto' }}>
               {pins.map((p, i) => (
                 <button key={p.name} type="button" role="listitem" onClick={() => setSelected(i)} onDoubleClick={() => props.onOpenInReplay?.(p.drive, p.tTrigger)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 2px', background: i === selected ? t.fg : i % 2 ? t.sunk : 'transparent', color: i === selected ? t.bg : t.fg, border: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: FONTS.sans }}>
-                  <PinIcon kind={p.kind === 'stall' ? 'stall' : p.kind === 'dropout' ? 'dropout' : 'capture'} t={t} />
-                  <span style={{ fontFamily: FONTS.mono, fontSize: 12, fontWeight: 700, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
-                  <span style={{ fontSize: 12, fontWeight: 700 }}>{p.reason || p.kind}</span>
-                  <span style={{ fontFamily: FONTS.mono, fontSize: 12, fontWeight: 700, width: 64, textAlign: 'right' }}>{p.lat != null ? speedText(p.maxSpeed30s, units) : 'no fix'}</span>
+                  style={{ ...rowStyle(t, { hit: ch.hit, selected: i === selected }), flexShrink: 0, background: i === selected ? 'rgba(255,255,255,0.14)' : i % 2 ? 'rgba(255,255,255,0.05)' : 'transparent' }}>
+                  <PinIcon kind={p.kind === 'stall' ? 'stall' : p.kind === 'dropout' ? 'dropout' : 'capture'} t={t} size={ch.touch ? 22 : 18} />
+                  <span style={{ ...mono, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                  <span style={{ fontSize: TYPE.label, fontWeight: 700, flexShrink: 0 }}>{p.reason || p.kind}</span>
+                  <span style={{ ...mono, width: 68, flexShrink: 0, textAlign: 'right' }}>{p.lat != null ? speedText(p.maxSpeed30s, units) : 'no fix'}</span>
                 </button>
               ))}
-              {!pins.length && !loadingPins && <span style={{ fontSize: 12.5, color: t.fg2 }}>None yet.</span>}
+              {!pins.length && !loadingPins && <span style={{ ...small, padding: '8px 12px 10px' }}>None yet.</span>}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-              <Button t={t} onClick={() => doExport('geojson')} disabled={!pins.length}>GeoJSON</Button>
-              <Button t={t} onClick={() => { const p = pins[selected]; if (p) props.onOpenInReplay?.(p.drive, p.tTrigger); }} disabled={selected < 0}>Open in Replay</Button>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, padding: '8px 12px 10px' }}>
+              <Btn t={t} style={tight} onClick={() => doExport('geojson')} disabled={!pins.length}>GeoJSON</Btn>
+              <Btn t={t} style={tight} onClick={() => { const p = pins[selected]; if (p) props.onOpenInReplay?.(p.drive, p.tTrigger); }} disabled={selected < 0}>Open in Replay</Btn>
             </div>
-          </Section>
+          </Panel>
         </>}
-        <Section t={t} last>
-          <H2>MAP TILES</H2>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, fontWeight: 700 }}>
-            <input type="checkbox" checked={settings.online} onChange={(e) => onSettings({ ...settings, online: e.target.checked })} />
+        <Panel t={t} glass title="MAP TILES" style={card} bodyStyle={body}>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: ch.hit, fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 700, cursor: 'pointer', touchAction: 'manipulation' }}>
+            <input type="checkbox" checked={settings.online} onChange={(e) => onSettings({ ...settings, online: e.target.checked })}
+              style={{ width: ch.touch ? 28 : 18, height: ch.touch ? 28 : 18, margin: 0, flexShrink: 0, accentColor: t.accent }} />
             Download map tiles (OpenStreetMap)
           </label>
-          <div style={{ fontSize: 11.5, color: t.fg2, lineHeight: 1.4 }}>
+          <div style={small}>
             Tiles you have seen are kept on this device for offline use. A tile request tells the tile server which area you are looking at; nothing else ever leaves the device. Off: cached tiles only, no network.
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
-            <span style={{ fontFamily: FONTS.mono, fontWeight: 700 }}>{props.cacheBytes != null ? `${props.cacheBytes < 1e6 ? `${Math.round(props.cacheBytes / 1e3)} kB` : `${(props.cacheBytes / 1e6).toFixed(1)} MB`} cached` : ''}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={mono}>{props.cacheBytes != null ? `${props.cacheBytes < 1e6 ? `${Math.round(props.cacheBytes / 1e3)} kB` : `${(props.cacheBytes / 1e6).toFixed(1)} MB`} cached` : ''}</span>
             <div style={{ flexGrow: 1 }} />
-            {props.onClearCache && <Button t={t} onClick={() => { void props.onClearCache!().then(() => setNote('Cached tiles deleted.')); }}>Clear cached tiles</Button>}
+            {props.onClearCache && <Btn t={t} style={tight} onClick={() => { void props.onClearCache!().then(() => setNote('Cached tiles deleted.')); }}>Clear cached tiles</Btn>}
           </div>
-          <div role="status" style={{ fontSize: 12, color: t.fg2, minHeight: 16 }}>{note}</div>
-        </Section>
+          <div role="status" style={{ ...small, minHeight: 18 }}>{note}</div>
+        </Panel>
       </aside>
     </div>
   );
@@ -399,8 +440,8 @@ export default function GpsScreen() {
   const header = (
     <div>
       <DriveSelect t={t} drives={ds.drives} value={ds.name} onChange={ds.open} live={ds.live} recording={ds.recording} onLive={ds.follow} />
-      {ds.loading && <div style={{ fontSize: 11.5, color: t.fg2 }}>Loading…</div>}
-      {ds.error && <div style={{ fontSize: 11.5, color: t.alarm }}>{ds.error}</div>}
+      {ds.loading && <div style={{ fontSize: TYPE.label, color: t.fg2 }}>Loading…</div>}
+      {ds.error && <div style={{ fontSize: TYPE.label, fontWeight: 700, color: t.alarm }}>{ds.error}</div>}
     </div>
   );
   return (

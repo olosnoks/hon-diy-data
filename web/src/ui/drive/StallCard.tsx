@@ -1,7 +1,12 @@
-/** The stall catcher card (screens/drive.py StallCard). */
+/**
+ * The stall catcher card (screens/drive.py StallCard): a panel with the
+ * catcher's state as a shape and a word, the buffer as a thin bar, and the
+ * count of stalls. It fills with the alarm colour while saving or triggered.
+ */
 import { useSession, type StallStatus } from '../../core/session';
 import { FONTS, type Theme } from '../theme';
 import { useTheme } from '../shell/useTheme';
+import { Meter, TYPE, levelColours, panelStyle, type Level } from '../kit';
 
 export const STATE_WORD: Record<StallStatus['state'], string> = {
   off: 'OFF', standby: 'STANDBY', armed: 'ARMED', saving: 'SAVING', triggered: 'TRIGGERED',
@@ -36,7 +41,9 @@ export function StallCard() {
   const t: Theme = useTheme();
   const st = useSession((s) => s.stall);
   const hot = st.state === 'triggered' || st.state === 'saving';
-  const ink = hot ? t.onAlarm : t.fg;
+  const level: Level = hot ? 2 : 0;
+  const c = levelColours(t, level);
+  const ink = c.ink;
   const saving = st.state === 'saving';
   const frac = st.preS && st.postS ? (saving ? (st.postS - st.postLeftS) / st.postS : st.bufferS / st.preS) : 0;
   const right = saving
@@ -47,24 +54,23 @@ export function StallCard() {
     <section
       data-testid="stall-card"
       aria-label="Stall catcher"
-      style={{ height: 268, flexShrink: 0, background: hot ? t.alarm : t.panel, color: ink, border: `2px solid ${hot ? t.alarm : t.rule}`, padding: '10px 14px', display: 'flex', flexDirection: 'column' }}
+      data-level={level || undefined}
+      style={{ ...panelStyle(t, { level }), height: 268, flexShrink: 0, padding: '8px 14px 12px 12px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
     >
-      <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: '0.06em', color: hot ? ink : t.fg2 }}>STALL CATCHER</div>
+      <div style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', color: c.ink2 }}>STALL CATCHER</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, height: 62 }}>
         <StateIcon state={st.state} ink={ink} />
         <span style={{ fontSize: word.length > 7 ? 38 : 52, fontWeight: 800, letterSpacing: '-0.02em' }}>{word}</span>
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, fontWeight: 700, marginTop: 2 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: TYPE.label, fontWeight: 700, marginTop: 2, marginBottom: 6 }}>
         <span>{saving ? 'Saving after trigger' : 'Pre-trigger buffer'}</span>
-        <span style={{ fontFamily: FONTS.mono }}>{right}</span>
+        <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.body, fontWeight: 800, letterSpacing: '-0.02em' }}>{right}</span>
       </div>
-      <div style={{ position: 'relative', height: 18, marginTop: 6, background: hot ? t.alarm : t.sunk, border: `2px solid ${hot ? ink : t.rule}` }}>
-        <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(1, Math.max(0, frac)) * 100}%`, background: ink }} />
-      </div>
-      <p style={{ margin: '10px 0 0', fontSize: 14, fontWeight: 600, lineHeight: '20px', flexGrow: 1, overflow: 'hidden' }}>{stallSentence(st)}</p>
-      <div style={{ borderTop: `2px solid ${hot ? ink : t.line}`, paddingTop: 6, display: 'flex', justifyContent: 'space-between', fontSize: 14, fontWeight: 700 }}>
+      <Meter t={t} frac={frac} level={level} height={10} />
+      <p style={{ margin: '10px 0 0', fontSize: TYPE.label, fontWeight: 600, lineHeight: '20px', flexGrow: 1, overflow: 'hidden' }}>{stallSentence(st)}</p>
+      <div style={{ borderTop: `1px solid ${hot ? ink : t.line}`, paddingTop: 6, paddingRight: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: TYPE.label, fontWeight: 700 }}>
         <span>Stalls this drive</span>
-        <span style={{ fontFamily: FONTS.mono }} data-testid="stall-count">{st.count}</span>
+        <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.title, fontWeight: 800 }} data-testid="stall-count">{st.count}</span>
       </div>
     </section>
   );

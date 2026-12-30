@@ -5,12 +5,16 @@
  *
  * Keys (when no text field has focus): arrows move the selection, S sweep,
  * C clear changes, R rank view, 1-6 switch view.
+ *
+ * This file is the frame: the row of view tabs (the kit's joined segments in
+ * a sunk band, the chosen one accent-filled) and the scrolling body under it.
  */
 
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { FONTS, type Theme } from '../theme';
 import { useTheme as useShellTheme } from '../shell/useTheme';
-import { Tabs, ThemeContext } from './controls';
+import { Seg, useChrome } from '../kit';
+import { ThemeContext } from './controls';
 import { BytesDepsContext, defaultBytesDeps, registeredBytesDeps, type BytesDeps } from './deps';
 import { MapView, tryParse } from './MapView';
 import { MemoryScanner } from './model/scanner';
@@ -25,6 +29,9 @@ export type BytesView = 'scanner' | 'unknown' | 'map' | 'verify' | 'rank' | 'pok
 export const VIEWS: readonly (readonly [BytesView, string])[] = [
   ['scanner', 'Scanner'], ['unknown', 'Unknown bytes'], ['map', 'Address map'], ['verify', 'Verify'], ['rank', 'Rank'], ['poke', 'Poke test'],
 ];
+
+/** The same list as a fresh array for the kit's Seg (it wants a mutable one). */
+const TAB_ITEMS: Array<[BytesView, string]> = VIEWS.map(([k, text]) => [k, text]);
 
 export interface BytesScreenProps {
   deps?: Partial<BytesDeps>;
@@ -41,6 +48,7 @@ export default function BytesScreen(props: BytesScreenProps) {
   const sessionTheme = useShellTheme();
   const deps = useMemo<BytesDeps>(() => ({ ...defaultBytesDeps(), ...registeredBytesDeps(), ...props.deps }), [props.deps]);
   const theme = props.theme ?? sessionTheme;
+  const ch = useChrome();
   const scanner = useMemo(() => deps.scanner ?? new MemoryScanner(deps.link, deps.clock), [deps.scanner, deps.link, deps.clock]);
   useEffect(() => () => { if (!deps.scanner) scanner.setSweeping(false); }, [scanner, deps.scanner]);
   const [view, setView] = useState<BytesView>(props.initialView ?? 'scanner');
@@ -74,8 +82,11 @@ export default function BytesScreen(props: BytesScreenProps) {
       <BytesDepsContext.Provider value={deps}>
         <div tabIndex={0} onKeyDown={onKey} data-testid="bytes-screen"
           style={{ background: theme.bg, color: theme.fg, fontFamily: FONTS.sans, height: '100%', flex: 1, display: 'flex', flexDirection: 'column', outline: 'none', minHeight: 0 }}>
-          <Tabs label="Bytes views" items={VIEWS} value={view} onChange={setView} />
-          <div style={{ flex: 1, minHeight: 0, padding: 8, overflow: 'auto' }}>
+          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', minWidth: 0, overflowX: 'auto', padding: `6px ${ch.pad}px`,
+            background: theme.sunk, borderBottom: `1px solid ${theme.line}`, borderLeft: `4px solid ${theme.accent}` }}>
+            <Seg t={theme} label="Bytes views" tabs items={TAB_ITEMS} value={view} onChange={setView} />
+          </div>
+          <div style={{ flex: 1, minHeight: 0, padding: ch.pad, overflow: 'auto' }}>
             {view === 'scanner' && (
               <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 772px) minmax(280px, 1fr)', gap: 8, alignItems: 'start' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>

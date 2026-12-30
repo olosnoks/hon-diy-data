@@ -1,14 +1,21 @@
 /**
  * The map canvas of F6 (port of hondalog/ui/mapview.py on Leaflet): cached
  * OSM tiles in the night look, the track coloured by a channel (one colour
- * bin per run, grey where there is no value), pins, the cursor dot.
+ * bin per run, grey where there is no value), pins, the cursor.
  * Clicking the track gives the time there; clicking a pin gives the pin.
+ *
+ * The look follows F2 Drive's Map view (drive/Hud.tsx): the zoom buttons are
+ * glass squares a finger can hit (useChrome().hit), the scale and the credit
+ * sit on glass, the track is a thick line on a dark bed, and the cursor is
+ * the Map view's arrow in t.livePoint, turned to the heading at that fix (a
+ * ringed dot where the fix has no heading).
  */
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Theme } from '../theme';
 import { FONTS } from '../theme';
+import { GLASS, INK, TYPE, useChrome } from '../kit';
 import { useMaps } from '../../platform/nativemaps';
 import { createOfflineTileLayer } from './TileLayer';
 import { OSM_COPYRIGHT_URL, type TileFetcher } from './tiles';
@@ -69,6 +76,16 @@ export function colourRuns(track: Track, values: ArrayLike<number> | null | unde
   return out.filter(([a, z]) => z > a);
 }
 
+/** The cursor's picture: the Map view's arrow (points up, the holder turns it), or a ringed dot without a heading. */
+const CURSOR_PX = 46;
+function cursorSvg(theme: Theme, arrow: boolean): string {
+  const mark = arrow
+    ? `<path d="M0 -24 L18 20 L0 10 L-18 20 Z" fill="${theme.livePoint}" stroke="${theme.fg}" stroke-width="4" stroke-linejoin="round"/>`
+    : `<circle r="13" fill="${theme.livePoint}" stroke="${theme.fg}" stroke-width="5"/>`;
+  return `<svg aria-hidden="true" width="${CURSOR_PX}" height="${CURSOR_PX}" viewBox="-37 -37 74 74" style="display:block">`
+    + `<circle r="34" fill="${theme.livePoint}" opacity="0.22"/>${mark}</svg>`;
+}
+
 export default function MapView(props: MapViewProps) {
   const { theme, fetcher, attribution, track, values, lo = 0, hi = 1, diverging = false, pins, cursor, fitKey } = props;
   const offline = useMaps((s) => Object.keys(s.installed).length > 0);
@@ -77,7 +94,9 @@ export default function MapView(props: MapViewProps) {
   const map = useRef<L.Map | null>(null);
   const trackLayer = useRef<L.LayerGroup | null>(null);
   const pinLayer = useRef<L.LayerGroup | null>(null);
-  const cursorLayer = useRef<L.CircleMarker | null>(null);
+  const cursorLayer = useRef<L.Marker | null>(null);
+  const cursorLook = useRef('');
+  const { hit, touch } = useChrome();
   const handlers = useRef(props);
   handlers.current = props;
 
@@ -160,12 +179,12 @@ export default function MapView(props: MapViewProps) {
       if (b - a < 2) continue;
       const pts: L.LatLngTuple[] = [];
       for (let i = a; i < b; i++) pts.push(ll(i));
-      L.polyline(pts, { color: theme.bg, weight: 8, opacity: 0.9, interactive: false }).addTo(g);
+      L.polyline(pts, { color: INK, weight: 12, opacity: 0.9, interactive: false }).addTo(g);
     }
     for (const [a, b, colour] of colourRuns(track, values, lo, hi, diverging, theme.accent)) {
       const pts: L.LatLngTuple[] = [];
       for (let i = a; i <= b; i++) pts.push(ll(i));
-      L.polyline(pts, { color: colour, weight: 5, opacity: 1, interactive: false }).addTo(g);
+      L.polyline(pts, { color: colour, weight: 7, opacity: 1, interactive: false }).addTo(g);
     }
   }, [track, values, lo, hi, diverging, theme]);
 
@@ -183,18 +202,37 @@ export default function MapView(props: MapViewProps) {
     }
   }, [pins, theme]);
 
-  // the cursor dot
+  // the cursor: one marker, moved and turned; drawn again only when its look changes
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    cursorLayer.current?.remove();
-    cursorLayer.current = null;
-    if (!cursor) return;
-    cursorLayer.current = L.circleMarker([cursor.lat, cursor.lon], {
-      radius: 8, color: theme.fg, weight: 3, fillColor: theme.livePoint, fillOpacity: 1, interactive: false,
-    }).addTo(m);
+    if (!cursor) {
+      cursorLayer.current?.remove();
+      cursorLayer.current = null;
+      cursorLook.current = '';
+      return;
+    }
+    const arrow = Number.isFinite(cursor.heading);
+    const look = `${arrow ? 'arrow' : 'dot'}|${theme.livePoint}|${theme.fg}`;
+    if (!cursorLayer.current || cursorLook.current !== look) {
+      cursorLayer.current?.remove();
+      const icon = L.divIcon({
+        html: `<div class="hl-cursor-turn">${cursorSvg(theme, arrow)}</div>`, className: 'hl-cursor',
+        iconSize: [CURSOR_PX, CURSOR_PX], iconAnchor: [CURSOR_PX / 2, CURSOR_PX / 2],
+      });
+      cursorLayer.current = L.marker([cursor.lat, cursor.lon], { icon, interactive: false, keyboard: false, zIndexOffset: 2000 }).addTo(m);
+      cursorLook.current = look;
+    } else {
+      cursorLayer.current.setLatLng([cursor.lat, cursor.lon]);
+    }
+    const turn = cursorLayer.current.getElement()?.firstElementChild;
+    if (turn instanceof HTMLElement) turn.style.transform = arrow ? `rotate(${cursor.heading}deg)` : '';
   }, [cursor, theme]);
 
+  // off the map with the component (the map's own cleanup removes the marker)
+  useEffect(() => () => { cursorLayer.current = null; cursorLook.current = ''; }, []);
+
+  const zoomFont = touch ? 30 : 22;
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: 0 }}>
       <style>{`
@@ -205,11 +243,20 @@ export default function MapView(props: MapViewProps) {
           background-image: linear-gradient(${theme.line} 1px, transparent 1px), linear-gradient(90deg, ${theme.line} 1px, transparent 1px);
           background-size: 64px 64px !important; }
         .hl-map .hl-pin { background: none; border: none; }
-        .hl-map .leaflet-control-attribution { background: ${theme.panel}; color: ${theme.fg2}; font-size: 11.5px; }
-        .hl-map .leaflet-control-attribution a { color: ${theme.accent}; }
-        .hl-map .leaflet-control-scale-line { background: ${theme.panel}; color: ${theme.fg}; border-color: ${theme.fg}; font-family: ${FONTS.mono}; }
-        .hl-map .leaflet-bar a { background: ${theme.panel}; color: ${theme.fg}; border-bottom-color: ${theme.line}; }
-        .hl-map .leaflet-bar a:hover { background: ${theme.sunk}; }
+        .hl-map .hl-cursor { background: none; border: none; pointer-events: none; }
+        .hl-map .hl-cursor-turn { width: ${CURSOR_PX}px; height: ${CURSOR_PX}px; transform-origin: 50% 50%; }
+        .hl-map .leaflet-container .leaflet-control-attribution { background: ${GLASS}; color: ${theme.fg2}; font-size: ${TYPE.tiny}px; font-weight: 600; padding: 2px 8px; }
+        .hl-map .leaflet-container .leaflet-control-attribution a { color: ${theme.accent}; }
+        .hl-map .leaflet-container .leaflet-control-scale-line { background: ${GLASS}; color: ${theme.fg}; border: 2px solid ${theme.fg}; border-top: none;
+          font-family: ${FONTS.mono}; font-size: ${TYPE.tiny}px; font-weight: 700; line-height: 1.5; padding: 1px 6px; text-shadow: none; }
+        .hl-map .leaflet-container .leaflet-bar { border: none; border-radius: 0; box-shadow: none; background: none; }
+        .hl-map .leaflet-container .leaflet-bar a { box-sizing: border-box; width: ${hit}px; height: ${hit}px; line-height: ${hit - 4}px;
+          font: 800 ${zoomFont}px/${hit - 4}px ${FONTS.sans}; text-indent: 0; background: ${GLASS}; color: ${theme.fg};
+          border: 2px solid ${theme.rule}; border-radius: 0; touch-action: manipulation; }
+        .hl-map .leaflet-container .leaflet-bar a + a { margin-top: ${touch ? 10 : 6}px; }
+        .hl-map .leaflet-container .leaflet-bar a:hover, .hl-map .leaflet-container .leaflet-bar a:focus-visible { background: ${theme.sunk}; color: ${theme.fg}; }
+        .hl-map .leaflet-container .leaflet-bar a:active { background: ${theme.accent}; border-color: ${theme.accent}; color: ${theme.onAccent}; }
+        .hl-map .leaflet-container .leaflet-bar a.leaflet-disabled { background: ${GLASS}; color: ${theme.fg2}; opacity: 0.45; cursor: default; }
       `}</style>
       <div className="hl-map" style={{ position: 'absolute', inset: 0 }}>
         <div ref={host} data-testid="leaflet-host" style={{ width: '100%', height: '100%' }} />

@@ -1,10 +1,15 @@
 /** Rank addresses: the correlation finder on the sweep history. Rank against
  *  a channel of the map, a shape you make by hand, or a typed value; give the
  *  best address to a channel through the map editor (rawtools.py RankCard,
- *  backends.py PollerMapper.rank / assign). */
+ *  backends.py PollerMapper.rank / assign).
+ *
+ *  Drawn with the shared kit (0.4.0): one panel, the candidates as a list of
+ *  rows a finger can pick (the chosen one filled, with an accent stripe), the
+ *  score as a thin bar beside its figure. */
 
-import { useState } from 'react';
-import { Button, Card, mono, Note, Select, TextInput, useTheme } from './controls';
+import { useState, type CSSProperties } from 'react';
+import { Meter, Panel, panelStyle, TYPE, useChrome } from '../kit';
+import { Button, mono, Note, Select, TextInput, useTheme } from './controls';
 import { candLabel, findValue, matchFormula, rankAgainstChannel, rankShape, type Candidate } from './model/correlate';
 import { hex2 } from './model/hex';
 import { assignAddress, type ParsedMap } from './model/mapdoc';
@@ -70,6 +75,7 @@ export function rankNow(scanner: MemoryScanner, map: ParsedMap | null, ref: stri
 export function RankView(props: { scanner: MemoryScanner; map: ParsedMap | null; mapText: string; setMapText: (t: string) => void;
   onPick: (addr: number) => void; confirm?: (text: string) => boolean }) {
   const t = useTheme();
+  const ch = useChrome();
   const { scanner, map } = props;
   useScannerRevision(scanner);
   const refs = rankReferences(map);
@@ -108,52 +114,62 @@ export function RankView(props: { scanner: MemoryScanner; map: ParsedMap | null;
     } catch (e) { setMsg(`!! ${(e as Error).message}`); }
   };
 
+  const hit = ch.hit;
+  const cell: CSSProperties = { padding: '4px 8px', height: hit, boxSizing: 'border-box' };
+  const head: CSSProperties = { padding: '6px 8px', fontWeight: 800, letterSpacing: '0.06em', color: t.fg2, borderBottom: `1px solid ${t.line}`, whiteSpace: 'nowrap' };
+  const num: CSSProperties = { ...mono, fontWeight: 700, letterSpacing: '-0.02em' };
+  const band: CSSProperties = { display: 'flex', gap: ch.gap, alignItems: 'center', flexWrap: 'wrap' };
+
   return (
-    <Card title="Rank addresses · what followed a signal">
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Select aria-label="reference" value={ref} onChange={(v) => { setRef(v); setRows([]); setRanked(false); }} style={{ minWidth: 280 }}
+    <Panel t={t} title="Rank addresses · what followed a signal" style={{ minWidth: 0, minHeight: 0 }}
+      bodyStyle={{ padding: ch.pad + 2, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: ch.gap }}>
+      <div style={band}>
+        <Select aria-label="reference" value={ref} onChange={(v) => { setRef(v); setRows([]); setRanked(false); }} style={{ minWidth: 280, minHeight: hit }}
           options={refs.map((r) => [r.key, r.kind === 'channel' ? `Follows: ${r.label}${r.verified ? '  (verified)' : '  (unverified)'}` : r.label] as const)} />
         {cur.kind === 'value' && <>
-          <TextInput aria-label="typed value" value={target} onChange={setTarget} placeholder="3000" monospace style={{ width: 100 }} />
-          <TextInput aria-label="decode formula" value={formula} onChange={setFormula} placeholder="x / 4" monospace style={{ width: 140 }} />
+          <TextInput aria-label="typed value" value={target} onChange={setTarget} placeholder="3000" monospace style={{ width: 100, minHeight: hit }} />
+          <TextInput aria-label="decode formula" value={formula} onChange={setFormula} placeholder="x / 4" monospace style={{ width: 140, minHeight: hit }} />
         </>}
-        <Button hotkey="G" kind="primary" onClick={doRank} disabled={!scanner.available() && scanner.recording().length === 0}>Rank now</Button>
-        <span style={{ ...mono, fontSize: 13 }}>{scanner.recording().length} sweeps in the history</span>
+        <Button hotkey="G" kind="primary" onClick={doRank} disabled={!scanner.available() && scanner.recording().length === 0} style={{ minHeight: hit }}>Rank now</Button>
+        <span style={{ ...num, fontSize: TYPE.label, background: t.sunk, border: `1px solid ${t.line}`, padding: '4px 10px' }}>{scanner.recording().length} sweeps in the history</span>
       </div>
-      <Note style={{ color: t.fg }}>{instruction}</Note>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
-        <thead><tr style={{ ...mono, fontSize: 12, textAlign: 'left' }}><th>ADDRESS</th><th>FOLLOWS IT</th><th>RANGE</th><th>NOW</th><th>FIT / NOTE</th><th style={{ textAlign: 'right' }}>IN THE MAP AS</th></tr></thead>
-        <tbody>
-          {rows.map((r, i) => {
-            const on = i === sel;
-            const v = scanner.cur[r.candidate.addr]!;
-            return (
-              <tr key={r.label} onClick={() => { setSel(i); props.onPick(r.candidate.addr); }} aria-selected={on}
-                style={{ background: on ? t.sunk : 'transparent', color: t.fg, cursor: 'pointer', borderBottom: `2px solid ${t.sunk}` }}>
-                <td style={{ ...mono, fontWeight: 700, padding: '6px 4px', boxShadow: on ? `inset 5px 0 0 ${t.accent}` : 'none', paddingLeft: 10 }}>{r.label}</td>
-                <td>
-                  <span style={{ display: 'inline-block', width: 110, height: 12, border: `2px solid ${t.fg}`, verticalAlign: 'middle', position: 'relative' }}>
-                    <span style={{ position: 'absolute', inset: 0, width: `${Math.min(1, r.score) * 100}%`, background: t.fg }} />
-                  </span>
-                  <span style={{ ...mono, fontWeight: 700, marginLeft: 6 }}>{r.score.toFixed(2)}{r.r >= 0 ? '↑' : '↓'}</span>
-                </td>
-                <td style={mono}>{r.lo}–{r.hi}</td>
-                <td style={mono}>{v >= 0 ? hex2(v) : '--'}</td>
-                <td style={{ ...mono, fontSize: 12 }}>{[r.formula ? `fits ${r.formula}` : '', r.note].filter(Boolean).join('; ')}</td>
-                <td style={{ textAlign: 'right' }}>{r.mapped || '—'}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {!rows.length && <Note>{ranked ? why || 'Nothing moved with it in these sweeps.' : 'Not ranked yet.'}</Note>}
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-        <span>Give {row ? <strong style={mono}>{row.label}</strong> : 'the selected address'} to</span>
-        <Select aria-label="assign to channel" value={assignTo} onChange={setAssignTo}
+      <Note style={{ color: t.fg, fontSize: TYPE.label, margin: 0, padding: '6px 10px', background: t.sunk, borderLeft: `4px solid ${t.accent}` }}>{instruction}</Note>
+      <div style={{ ...panelStyle(t, { rail: false, cut: false }), overflowX: 'auto', flexShrink: 0 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: TYPE.body }}>
+          <thead><tr style={{ ...mono, fontSize: TYPE.tiny, textAlign: 'left' }}><th style={{ ...head, paddingLeft: 13 }}>ADDRESS</th><th style={head}>FOLLOWS IT</th><th style={head}>RANGE</th><th style={head}>NOW</th><th style={head}>FIT / NOTE</th><th style={{ ...head, textAlign: 'right' }}>IN THE MAP AS</th></tr></thead>
+          <tbody>
+            {rows.map((r, i) => {
+              const on = i === sel;
+              const v = scanner.cur[r.candidate.addr]!;
+              return (
+                <tr key={r.label} onClick={() => { setSel(i); props.onPick(r.candidate.addr); }} aria-selected={on}
+                  style={{ background: on ? t.sunk : 'transparent', color: t.fg, cursor: 'pointer', borderBottom: `1px solid ${t.line}`,
+                    outline: on ? `2px solid ${t.accent}` : undefined, outlineOffset: -2, touchAction: 'manipulation' }}>
+                  <td style={{ ...cell, ...num, fontWeight: 800, paddingLeft: 13, boxShadow: `inset 5px 0 0 ${on ? t.accent : 'transparent'}`, whiteSpace: 'nowrap' }}>{r.label}</td>
+                  <td style={{ ...cell, whiteSpace: 'nowrap' }}>
+                    <span style={{ display: 'inline-block', width: 110, verticalAlign: 'middle' }}>
+                      <Meter t={t} frac={r.score} height={8} />
+                    </span>
+                    <span style={{ ...num, fontWeight: 800, marginLeft: 8 }}>{r.score.toFixed(2)}{r.r >= 0 ? '↑' : '↓'}</span>
+                  </td>
+                  <td style={{ ...cell, ...num, whiteSpace: 'nowrap' }}>{r.lo}–{r.hi}</td>
+                  <td style={{ ...cell, ...num }}>{v >= 0 ? hex2(v) : '--'}</td>
+                  <td style={{ ...cell, ...mono, fontSize: TYPE.tiny, color: t.fg2 }}>{[r.formula ? `fits ${r.formula}` : '', r.note].filter(Boolean).join('; ')}</td>
+                  <td style={{ ...cell, textAlign: 'right', fontWeight: 700, color: r.mapped ? t.fg : t.fg2 }}>{r.mapped || '—'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {!rows.length && <Note style={{ fontSize: TYPE.label, margin: 0, padding: '10px 13px' }}>{ranked ? why || 'Nothing moved with it in these sweeps.' : 'Not ranked yet.'}</Note>}
+      </div>
+      <div style={{ ...band, padding: `${ch.pad}px 10px`, background: t.sunk, border: `1px solid ${t.line}`, borderLeft: `4px solid ${t.accent}`, fontSize: TYPE.body, fontWeight: 600 }}>
+        <span>Give {row ? <strong style={{ ...num, fontWeight: 800 }}>{row.label}</strong> : 'the selected address'} to</span>
+        <Select aria-label="assign to channel" value={assignTo} onChange={setAssignTo} style={{ minHeight: hit, minWidth: 0 }}
           options={(map?.channels ?? []).map((c) => [c.name, `${c.label} (${c.name}) now 0x${hex2(c.addr)}${c.status === 'verified' ? '  verified' : ''}`] as const)} />
-        <Button kind="primary" onClick={assign} disabled={!row || !map}>Assign to channel…</Button>
+        <Button kind="primary" onClick={assign} disabled={!row || !map} style={{ minHeight: hit }}>Assign to channel…</Button>
       </div>
-      {msg && <Note style={{ color: t.fg }}>{msg}</Note>}
-    </Card>
+      {msg && <Note style={{ color: t.fg, fontSize: TYPE.label, margin: 0, fontWeight: 700 }}>{msg}</Note>}
+    </Panel>
   );
 }

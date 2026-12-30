@@ -1,9 +1,15 @@
 /** The guided poke test (tools/poke_test.py) inside the app: one owner
  *  action at a time while every byte is swept, then the report of which
  *  bytes and bits answered. The live session's polling is paused for the
- *  run and always resumed afterwards. */
+ *  run and always resumed afterwards.
+ *
+ *  Look (0.4.0, ui/kit): the step list and the report are panels; the
+ *  current prompt is one large panel with an accent rail and a cut corner,
+ *  its countdown a big mono figure over a thin bar (yellow rail and bar
+ *  while a HOLD runs); every button, select and input is `hit` high. */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Meter, panelStyle, TYPE, useChrome } from '../../kit';
 import { Button, Card, downloadFile, mono, Note, Select, TextArea, TextInput, useTheme } from '../controls';
 import type { ParsedMap } from '../model/mapdoc';
 import { DemoMemLink, type MemoryScanner } from '../model/scanner';
@@ -19,6 +25,7 @@ type Pending =
 
 export function PokeView(props: { scanner: MemoryScanner; map: ParsedMap | null; live: LiveControl | null; demo: boolean; clock: () => number }) {
   const t = useTheme();
+  const ch = useChrome();
   const { scanner } = props;
   const [trans, setTrans] = useState<'' | 'auto' | 'manual'>('manual');
   const [optional, setOptional] = useState<'ask' | 'yes' | 'no'>('ask');
@@ -108,66 +115,78 @@ export function PokeView(props: { scanner: MemoryScanner; map: ParsedMap | null;
     return [head, ...r.sweeps.map((sw, i) => [sw.t0.toFixed(3), sw.t1.toFixed(3), i, ...sw.vals.map((v) => (v === null ? '' : v))].join(','))].join('\n') + '\n';
   };
 
+  // the look: small pieces used more than once below
+  const th: CSSProperties = { fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.06em', color: t.fg2, padding: '4px 6px', borderBottom: `1px solid ${t.rule}`, whiteSpace: 'nowrap' };
+  const td: CSSProperties = { padding: `${ch.touch ? 9 : 5}px 6px`, verticalAlign: 'middle' };
+  const num: CSSProperties = { ...mono, ...td, fontWeight: 700, whiteSpace: 'nowrap' };
+  const summary: CSSProperties = { cursor: 'pointer', fontWeight: 800, fontSize: TYPE.label, lineHeight: `${ch.hit}px`, touchAction: 'manipulation' };
+  const row: CSSProperties = { display: 'flex', gap: ch.gap, flexWrap: 'wrap', alignItems: 'center' };
+  const ask: CSSProperties = { fontSize: 22, fontWeight: 800, lineHeight: 1.3 };
+  const hold = pending?.kind === 'timed' && pending.label.startsWith('HOLD');
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '420px minmax(0, 1fr)', gap: 8, height: '100%', minHeight: 0 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: '420px minmax(0, 1fr)', gap: ch.gap, height: '100%', minHeight: 0 }}>
       <Card title="Poke test · steps">
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+        <div style={{ ...row, marginBottom: 8 }}>
           <Select aria-label="gearbox" value={trans} onChange={setTrans} disabled={running}
             options={[['manual', 'Manual gearbox'], ['auto', 'Automatic'], ['', 'Both (all steps)']]} />
           <Select aria-label="optional steps" value={optional} onChange={setOptional} disabled={running}
             options={[['ask', 'Ask for optional steps'], ['yes', 'Do optional steps'], ['no', 'Skip optional steps']]} />
-          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>time ×
+          <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: TYPE.label, fontWeight: 700 }}>time ×
             <TextInput aria-label="time scale" value={scale} onChange={setScale} monospace style={{ width: 60 }} disabled={running} /></label>
         </div>
-        <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
-          <thead><tr style={{ ...mono, textAlign: 'left' }}><th>STEP</th><th>ENGINE</th><th>REPS</th><th>TOTAL</th><th>NOTES</th></tr></thead>
+        <table style={{ width: '100%', fontSize: TYPE.label, borderCollapse: 'collapse', background: t.bg, border: `1px solid ${t.line}` }}>
+          <thead><tr style={{ ...mono, textAlign: 'left' }}><th style={th}>STEP</th><th style={th}>ENGINE</th><th style={th}>REPS</th><th style={th}>TOTAL</th><th style={th}>NOTES</th></tr></thead>
           <tbody>
             {steps.map((s) => (
               <tr key={s.name} style={{ borderBottom: `1px solid ${t.line}` }}>
-                <td style={{ ...mono, fontWeight: 700, padding: '4px 2px' }}>{s.name}</td>
-                <td style={{ fontWeight: s.engine === 'off' ? 800 : 400, color: s.engine === 'off' ? t.warn : t.fg }}>{s.engine === 'off' ? 'OFF' : 'running'}</td>
-                <td style={mono}>{s.repeat}</td><td style={mono}>{durationS(s).toFixed(0)} s</td>
-                <td>{[s.optional ? 'optional' : '', s.trans ? `${s.trans} only` : '', s.fast ? `fast ${s.fast}` : '', s.mark ? 'mark' : ''].filter(Boolean).join('; ')}</td>
+                <td style={{ ...mono, ...td, fontWeight: 800, borderLeft: `4px solid ${s.engine === 'off' ? t.warn : 'transparent'}` }}>{s.name}</td>
+                <td style={td}>
+                  {/* a step that stops the engine: filled yellow, and the word says it */}
+                  <span style={s.engine === 'off' ? { display: 'inline-block', padding: '1px 7px', background: t.warn, color: t.onWarn, fontWeight: 800, letterSpacing: '0.04em' } : { color: t.fg2 }}>{s.engine === 'off' ? 'OFF' : 'running'}</span>
+                </td>
+                <td style={num}>{s.repeat}</td><td style={num}>{durationS(s).toFixed(0)} s</td>
+                <td style={{ ...td, color: t.fg2 }}>{[s.optional ? 'optional' : '', s.trans ? `${s.trans} only` : '', s.fast ? `fast ${s.fast}` : '', s.mark ? 'mark' : ''].filter(Boolean).join('; ')}</td>
               </tr>
             ))}
           </tbody>
         </table>
         <Note>Timed total {tot.required.toFixed(0)} s ({(tot.required / 60).toFixed(1)} min) for the required steps, + {tot.optional.toFixed(0)} s if every optional step is done; + {tot.prompts} prompts.</Note>
         <details>
-          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Your own steps (TOML)</summary>
+          <summary style={summary}>Your own steps (TOML)</summary>
           <TextArea aria-label="steps TOML" value={stepsText} onChange={setStepsText} rows={6} placeholder={'include_defaults = true\n[[step]]\nname = "wipers"\nprompt = "Wipers on."'} />
-          <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+          <div style={{ ...row, marginTop: 6 }}>
             <Button onClick={() => { try { setCustom(parseSteps(stepsText)); setStepsErr(''); } catch (e) { setStepsErr((e as Error).message); } }} disabled={running}>Use these steps</Button>
             <Button onClick={() => { setCustom(null); setStepsErr(''); }} disabled={running || !custom}>Default steps</Button>
           </div>
-          {stepsErr && <Note style={{ color: t.alarm }}>{stepsErr}</Note>}
+          {stepsErr && <Note style={{ color: t.alarm, fontWeight: 700 }}>{stepsErr}</Note>}
         </details>
         <Note>Read-only: Honda read requests only, never the expert unlock. {props.live ? 'The live session pauses for the test and resumes after it.' : 'No live session is running.'}{props.demo ? ' Demo RAM: the steps drive the built-in simulator (a dry run).' : ''}</Note>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={row}>
           <Button kind="primary" onClick={() => void start()} disabled={running || !scanner.available()}>Start the poke test</Button>
           <Button kind="danger" onClick={stopTest} disabled={!running}>Stop</Button>
         </div>
       </Card>
       <Card title={running ? banner || 'Running' : results ? 'Report' : 'Poke test'}>
         {running && pending && (
-          <div style={{ border: `2px solid ${t.rule}`, background: t.bg, padding: 14 }} data-testid="poke-prompt">
+          <div style={{ ...panelStyle(t, { rail: hold ? t.warn : t.accent, cut: 18 }), background: t.bg, padding: '14px 18px 18px' }} data-testid="poke-prompt">
             {pending.kind === 'ask' && <>
-              <div style={{ fontSize: 22, fontWeight: 800, lineHeight: 1.3 }}>{pending.text}</div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+              <div style={ask}>{pending.text}</div>
+              <div style={{ ...row, marginTop: 12 }}>
                 <Button kind="primary" onClick={() => answer('')}>Done (Enter)</Button>
                 {pending.choices.includes('s =') && <Button onClick={() => answer('s')}>Skip step</Button>}
                 {pending.choices.includes('q =') && <Button kind="danger" onClick={() => answer('q')}>Stop the test</Button>}
               </div>
             </>}
             {pending.kind === 'yesno' && <>
-              <div style={{ fontSize: 20, fontWeight: 800 }}>{pending.text}</div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+              <div style={{ ...ask, fontSize: 20 }}>{pending.text}</div>
+              <div style={{ ...row, marginTop: 12 }}>
                 <Button kind="primary" onClick={() => { setPending(null); pending.resolve(true); }}>Yes</Button>
                 <Button onClick={() => { setPending(null); pending.resolve(false); }}>No, skip it</Button>
               </div>
             </>}
             {pending.kind === 'custom' && <>
-              <div style={{ fontSize: 18, fontWeight: 800 }}>Custom action</div>
+              <div style={{ ...ask, fontSize: 18 }}>Custom action</div>
               <TextInput aria-label="custom action" value={customPrompt} onChange={setCustomPrompt} placeholder="what will you do? (blank = skip)" style={{ width: '100%', margin: '6px 0' }} />
               <TextInput aria-label="custom undo" value={customUndo} onChange={setCustomUndo} placeholder="how is it undone? (blank = nothing)" style={{ width: '100%', marginBottom: 6 }} />
               <Button kind="primary" onClick={() => { setPending(null); pending.resolve(customPrompt.trim() ? { prompt: customPrompt, undo: customUndo } : null); }}>Go</Button>
@@ -176,42 +195,42 @@ export function PokeView(props: { scanner: MemoryScanner; map: ParsedMap | null;
               const el = props.clock() - pending.t0;
               const left = Math.max(0, pending.seconds - el);
               return <>
-                <div style={{ fontSize: 22, fontWeight: 800 }}>{pending.label}</div>
-                <div style={{ ...mono, fontSize: 40, fontWeight: 800 }}>{left.toFixed(0)} s</div>
-                <div style={{ height: 14, border: `2px solid ${t.rule}`, position: 'relative' }}>
-                  <div style={{ position: 'absolute', inset: 0, width: `${Math.min(100, (el / pending.seconds) * 100)}%`, background: pending.label.startsWith('HOLD') ? t.warn : t.accent }} />
-                </div>
-                {pending.onMark && <div style={{ marginTop: 10 }}>
+                <div style={ask}>{pending.label}</div>
+                <div style={{ ...mono, fontSize: TYPE.big, fontWeight: 800, lineHeight: 1.1, letterSpacing: '-0.03em', marginBottom: 6 }}>{left.toFixed(0)} s</div>
+                <Meter t={t} frac={pending.seconds > 0 ? el / pending.seconds : 1} height={12} color={hold ? t.warn : t.accent} />
+                {pending.onMark && <div style={{ ...row, marginTop: 12 }}>
                   <Button kind="primary" onClick={() => { pending.onMark!(); setPending({ ...pending, marks: pending.marks + 1 }); }}>Mark: {pending.markText}</Button>
-                  {pending.marks > 0 && <span style={{ marginLeft: 8 }}>marked {pending.marks}×</span>}
+                  {pending.marks > 0 && <span style={{ ...mono, fontSize: TYPE.body, fontWeight: 700 }}>marked {pending.marks}×</span>}
                 </div>}
               </>;
             })()}
           </div>
         )}
         {running && <Note>{rec.current?.sweeps.length ?? 0} sweeps recorded.</Note>}
-        {error && <Note style={{ color: t.alarm }}>{error}</Note>}
+        {error && <Note style={{ color: t.alarm, fontWeight: 700 }}>{error}</Note>}
         {results && (
           <div>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            <div style={{ ...row, marginBottom: 8 }}>
               <Button onClick={() => downloadFile('report.md', report, 'text/markdown')}>Save report.md</Button>
               <Button onClick={() => downloadFile('findings.json', JSON.stringify(results, null, 1), 'application/json')}>Save findings.json</Button>
               <Button onClick={() => downloadFile('wide.csv', wideCsv(), 'text/csv')}>Save wide.csv</Button>
               <Button onClick={() => downloadFile('markers.json', JSON.stringify(rec.current?.markers() ?? {}, null, 1), 'application/json')}>Save markers.json</Button>
             </div>
             {results.map((r) => (
-              <div key={r.name} style={{ borderBottom: `2px solid ${t.sunk}`, padding: '4px 0' }}>
-                <strong style={mono}>{r.name}</strong>{r.engine === 'off' ? ' (ENGINE OFF)' : ''} · {r.note || `${r.findings.filter((f) => !f.indirect).length} direct, ${r.findings.filter((f) => f.indirect).length} indirect, ${r.edges.length} edge`}
+              // one step's result: the rail is the accent where bytes answered, yellow for an engine-off step
+              <div key={r.name} style={{ fontSize: TYPE.label, lineHeight: 1.45, padding: '6px 10px', marginBottom: 4, background: t.bg, border: `1px solid ${t.line}`,
+                borderLeft: `4px solid ${r.engine === 'off' ? t.warn : !r.note && r.findings.length > 0 ? t.accent : t.line}` }}>
+                <strong style={{ ...mono, fontWeight: 800 }}>{r.name}</strong>{r.engine === 'off' ? ' (ENGINE OFF)' : ''} · {r.note || `${r.findings.filter((f) => !f.indirect).length} direct, ${r.findings.filter((f) => f.indirect).length} indirect, ${r.edges.length} edge`}
                 {!r.note && r.findings.length > 0 && (
-                  <div style={{ ...mono, fontSize: 12 }}>
+                  <div style={{ ...mono, fontSize: TYPE.tiny, color: t.fg2, marginTop: 2 }}>
                     {r.findings.slice(0, 6).map((f, i) => <div key={i}>{where(f)} {f.name ? `(${f.name}) ` : ''}{f.kind} {f.base} → {f.during} {f.indirect ? `[indirect: ${f.indirect}]` : ''}</div>)}
                   </div>
                 )}
               </div>
             ))}
             <details style={{ marginTop: 8 }}>
-              <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Full report</summary>
-              <pre style={{ ...mono, fontSize: 12, whiteSpace: 'pre-wrap' }} data-testid="poke-report">{report}</pre>
+              <summary style={summary}>Full report</summary>
+              <pre style={{ ...mono, fontSize: TYPE.tiny, lineHeight: 1.45, whiteSpace: 'pre-wrap', margin: 0, padding: '8px 10px', background: t.bg, border: `1px solid ${t.line}`, borderLeft: `4px solid ${t.rule}` }} data-testid="poke-report">{report}</pre>
             </details>
           </div>
         )}

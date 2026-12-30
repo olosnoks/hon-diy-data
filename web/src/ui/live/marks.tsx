@@ -1,7 +1,9 @@
 /**
  * Small marks shared by the tiles (paint.py marker / shape): the verified /
  * unverified box, the warn triangle and alarm octagon (shape + colour, never
- * colour alone), and the sparkline.
+ * colour alone), and the sparkline (a line with a soft fill of its own
+ * colour under it). Drawing only: no state, no work beyond one pass over
+ * the history.
  */
 import type { CSSProperties } from 'react';
 import type { History } from '../../core/session';
@@ -14,24 +16,27 @@ export function VerifiedMark({ verified, size = 9, ink, okColor, unvColor }: {
     return <span role="img" aria-label="verified" title="address verified" data-mark="verified"
       style={{ ...base, width: size, height: size, background: ink ?? okColor }} />;
   }
-  const s = Math.round(size * 0.78);
+  // Hollow box, the same outer size as before (s + 2); the line gets heavier on the big tiles.
+  const s = Math.round(size * 0.78) + 2;
+  const line = size >= 16 ? 2 : 1;
   return <span role="img" aria-label="unverified" title="address unverified" data-mark="unverified"
-    style={{ ...base, width: s, height: s, border: `1px solid ${ink ?? unvColor}` }} />;
+    style={{ ...base, boxSizing: 'border-box', width: s, height: s, border: `${line}px solid ${ink ?? unvColor}` }} />;
 }
 
-/** Warn = triangle, alarm = octagon. */
+/** Warn = triangle, alarm = octagon. From 16 px up an exclamation mark is cut out of the shape (the fill behind shows through). */
 export function LevelIcon({ level, size = 12, color, blink }: { level: 1 | 2; size?: number; color: string; blink?: boolean }) {
+  const shape = level === 2 ? 'M5 0H11L16 5V11L11 16H5L0 11V5Z' : 'M8 0L16 15H0Z';
+  // The mark: a stem and a dot, drawn as holes (evenodd). Too fine to read under 16 px, so left out there.
+  const mark = level === 2 ? 'M7 3.5H9V9.5H7ZM7 11H9V13H7Z' : 'M7.1 5.5H8.9V10.5H7.1ZM7.1 11.6H8.9V13.4H7.1Z';
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" role="img" aria-label={level === 2 ? 'alarm' : 'warning'}
-      className={blink ? 'hl-blink' : undefined} style={{ flexShrink: 0 }}>
-      {level === 2
-        ? <polygon points="5,0 11,0 16,5 16,11 11,16 5,16 0,11 0,5" fill={color} />
-        : <polygon points="8,0 16,15 0,15" fill={color} />}
+      className={blink ? 'hl-blink' : undefined} style={{ flexShrink: 0 }} shapeRendering="geometricPrecision">
+      <path d={size >= 16 ? `${shape}${mark}` : shape} fill={color} fillRule="evenodd" />
     </svg>
   );
 }
 
-/** Last 60 s as a polyline; gaps (null) hold the previous point. */
+/** Last 60 s as a polyline over a soft fill of the same colour; gaps (null) hold the previous point. */
 export function Sparkline({ history, width = 100, height = 14, color, flag = false, fill = false }: {
   history: History | undefined; width?: number; height?: number; color: string; flag?: boolean;
   /** Stretch to the parent's height (the parent must be position: relative with a height). */
@@ -52,10 +57,12 @@ export function Sparkline({ history, width = 100, height = 14, color, flag = fal
     const y = height - 2 - ((last - lo) / span) * (height - 4);
     return `${((i / n) * width).toFixed(1)},${y.toFixed(1)}`;
   });
+  const line = pts.join(' ');
   return (
     <svg width="100%" height={fill ? '100%' : height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden
       style={{ display: 'block', overflow: 'visible', ...box }}>
-      <polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth={1.5}
+      <polygon points={`0,${height} ${line} ${width},${height}`} fill={color} fillOpacity={0.14} stroke="none" />
+      <polyline points={line} fill="none" stroke={color} strokeWidth={1.5}
         strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );
