@@ -1,9 +1,16 @@
 /** Verify: "Map a channel · guided" (the desktop's wizard, MapWizardCard),
  *  and the verification scripts (mapping/verify.py) run on the live sweeps:
  *  phases with instructions and minimum times, typed references, live
- *  verdicts, then confirm / reject per channel. */
+ *  verdicts, then confirm / reject per channel.
+ *
+ *  It wears the shared look of ui/kit: the mode switch is a pair of kit
+ *  buttons, the script list is rows with a stripe on the chosen one, the
+ *  running phase is a panel with an accent rail and a thin bar for its
+ *  minimum time, and each verdict is a readable row with its mark (the word
+ *  and the outline say it, colour second). Sizes come from useChrome(). */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { btnStyle, Meter, panelStyle, rowStyle, TYPE, useChrome } from '../kit';
 import { Button, Card, Check, mono, Note, StatusMark, TextInput, useTheme } from './controls';
 import { MapWizardCard } from './MapWizardCard';
 import type { ParsedMap } from './model/mapdoc';
@@ -16,11 +23,17 @@ const SOURCES: Record<string, string> = { batt_meter: 'multimeter', tach_rpm: 't
 
 function VerdictMark({ status }: { status: Verdict }) {
   const t = useTheme();
-  const style = { ...mono, fontSize: 12, fontWeight: 700, padding: '1px 6px' } as const;
-  if (status === PASS) return <span style={{ ...style, background: t.ok, color: t.bg }}>PASS</span>;
-  if (status === FAIL) return <span style={{ ...style, background: t.alarm, color: t.onAlarm }}>FAIL</span>;
+  // same box as controls' StatusMark: filled for a firm verdict, dashed for a weak one, plain outline for none
+  const style: CSSProperties = { ...mono, fontSize: TYPE.tiny, fontWeight: 800, padding: '2px 7px', display: 'inline-block', whiteSpace: 'nowrap', boxSizing: 'border-box', border: '2px solid transparent' };
+  if (status === PASS) return <span style={{ ...style, background: t.ok, borderColor: t.ok, color: t.bg }}>PASS</span>;
+  if (status === FAIL) return <span style={{ ...style, background: t.alarm, borderColor: t.alarm, color: t.onAlarm }}>FAIL</span>;
   if (status === PLAUSIBLE) return <span style={{ ...style, border: `2px dashed ${t.unverified}`, color: t.unverified }}>PLAUSIBLE</span>;
   return <span style={{ ...style, border: `2px solid ${t.comment}`, color: t.fg2 }}>SKIP</span>;
+}
+
+/** A small caps heading inside a card (Coverage, Result). */
+function subHead(t: { fg2: string }, top: number): CSSProperties {
+  return { margin: `${top}px 0 4px`, fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase', color: t.fg2 };
 }
 
 type VerifyProps = { scanner: MemoryScanner; map: ParsedMap | null; mapText: string; setMapText: (t: string) => void; clock: () => number };
@@ -28,14 +41,14 @@ export const VERIFY_MODES = [['guided', 'Map a channel · guided'], ['scripts', 
 
 export function VerifyView(props: VerifyProps) {
   const t = useTheme();
+  const ch = useChrome();
   const [mode, setMode] = useState<'guided' | 'scripts'>('guided');
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, height: '100%', minHeight: 0 }}>
       <div role="group" aria-label="Verify mode" style={{ display: 'flex', flexShrink: 0 }}>
         {VERIFY_MODES.map(([k, label]) => (
           <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)}
-            style={{ background: mode === k ? t.accent : 'transparent', color: mode === k ? t.onAccent : t.fg, border: `2px solid ${mode === k ? t.accent : t.line}`,
-              padding: '5px 12px', fontWeight: 700, fontSize: 13, cursor: 'pointer', borderRadius: 0, marginRight: -2 }}>
+            style={{ ...btnStyle(t, { hit: ch.hit, pressed: mode === k }), borderRadius: 0, marginRight: -2 }}>
             {label}
           </button>
         ))}
@@ -49,6 +62,7 @@ export function VerifyView(props: VerifyProps) {
 
 function ScriptsView(props: VerifyProps) {
   const t = useTheme();
+  const ch = useChrome();
   const { scanner, map } = props;
   const [scriptId, setScriptId] = useState('koeo');
   const [refs, setRefs] = useState<Record<string, string>>({});
@@ -89,39 +103,40 @@ function ScriptsView(props: VerifyProps) {
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '340px minmax(0, 1fr)', gap: 8, height: '100%', minHeight: 0 }}>
-      <Card title="Scripts">
+      <Card title="Scripts" bodyStyle={{ padding: 0 }}>
         {Object.values(SCRIPTS).map((sc) => (
-          <button key={sc.id} onClick={() => { if (!s || s.state !== 'running') { setScriptId(sc.id); session.current = null; } }}
+          <button key={sc.id} type="button" onClick={() => { if (!s || s.state !== 'running') { setScriptId(sc.id); session.current = null; } }}
             aria-pressed={sc.id === scriptId}
-            style={{ display: 'block', width: '100%', textAlign: 'left', background: sc.id === scriptId ? t.fg : 'transparent', color: sc.id === scriptId ? t.bg : t.fg,
-              border: 'none', borderBottom: `2px solid ${t.sunk}`, padding: '8px 6px', cursor: 'pointer', borderRadius: 0 }}>
-            <div style={{ fontWeight: 800 }}>{sc.title}</div>
-            <div style={{ ...mono, fontSize: 12 }}>{scriptChannels(sc).join(' ')}</div>
+            style={{ ...rowStyle(t, { hit: ch.hit, selected: sc.id === scriptId }), flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: 2, padding: '7px 12px', borderRadius: 0 }}>
+            <span style={{ display: 'block', fontWeight: 800 }}>{sc.title}</span>
+            <span style={{ ...mono, display: 'block', fontSize: TYPE.tiny, fontWeight: 600, color: t.fg2 }}>{scriptChannels(sc).join(' ')}</span>
           </button>
         ))}
-        <h4 style={{ margin: '12px 0 4px' }}>Coverage</h4>
-        <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
-          <tbody>
-            {cov.map((c) => (
-              <tr key={c.channel} style={{ borderBottom: `1px solid ${t.line}` }}>
-                <td style={{ ...mono, fontWeight: 700 }}>{c.channel}</td><td><StatusMark status={c.status} /></td>
-                <td style={mono}>{c.strong.join(' ') || (c.weak.length ? `(${c.weak.join(' ')})` : 'finder only')}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div style={{ padding: `0 ${ch.pad + 2}px ${ch.pad + 2}px` }}>
+          <h4 style={subHead(t, 14)}>Coverage</h4>
+          <table style={{ width: '100%', fontSize: TYPE.tiny, borderCollapse: 'collapse' }}>
+            <tbody>
+              {cov.map((c) => (
+                <tr key={c.channel} style={{ borderBottom: `1px solid ${t.line}` }}>
+                  <td style={{ ...mono, fontWeight: 800, padding: '4px 6px 4px 0' }}>{c.channel}</td><td style={{ padding: '4px 6px 4px 0' }}><StatusMark status={c.status} /></td>
+                  <td style={{ ...mono, color: t.fg2, padding: '4px 0' }}>{c.strong.join(' ') || (c.weak.length ? `(${c.weak.join(' ')})` : 'finder only')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Card>
-      <Card title={script.title} right={s?.state === 'running' ? <span style={mono}>{s.phaseElapsed.toFixed(0)} s</span> : null}>
+      <Card title={script.title} right={s?.state === 'running' ? <span style={{ ...mono, fontSize: TYPE.title, fontWeight: 800, letterSpacing: '-0.03em' }}>{s.phaseElapsed.toFixed(0)} s</span> : null}>
         <Note style={{ color: t.fg }}>{script.intro}</Note>
         {!map && <Note style={{ color: t.alarm }}>The address map does not load: fix it on the Address map tab first.</Note>}
         {(!s || s.state === 'ready') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 560 }}>
             {script.references.map((r) => (
-              <label key={r.name} style={{ display: 'grid', gridTemplateColumns: '1fr 120px 50px', gap: 8, alignItems: 'center' }}>
+              <label key={r.name} style={{ display: 'grid', gridTemplateColumns: '1fr 120px 50px', gap: 8, alignItems: 'center', fontSize: TYPE.label, fontWeight: 600 }}>
                 {r.prompt}
                 <TextInput aria-label={r.name} value={refs[r.name] ?? (r.default !== undefined ? String(r.default) : '')}
                   onChange={(v) => setRefs({ ...refs, [r.name]: v })} monospace placeholder="leave empty" />
-                <span>{r.units}</span>
+                <span style={{ color: t.fg2 }}>{r.units}</span>
               </label>
             ))}
             {script.questions.map((q) => (
@@ -132,29 +147,29 @@ function ScriptsView(props: VerifyProps) {
           </div>
         )}
         {s?.state === 'running' && s.phase && (
-          <div style={{ border: `2px solid ${t.rule}`, background: t.bg, padding: 12, margin: '8px 0' }}>
-            <div style={{ ...mono, fontSize: 12 }}>phase {s.phaseIndex + 1} of {script.phases.length}</div>
-            <div style={{ fontSize: 22, fontWeight: 800 }} data-testid="verify-phase">{s.phase.title}</div>
-            <div style={{ fontSize: 15, fontWeight: 600, margin: '6px 0' }}>{s.phase.instruction}</div>
-            <div style={{ height: 12, border: `2px solid ${t.rule}`, position: 'relative', margin: '8px 0' }}>
-              <div style={{ position: 'absolute', inset: 0, width: `${Math.min(100, (s.phaseElapsed / s.phase.minS) * 100)}%`, background: t.accent }} />
+          <div style={{ ...panelStyle(t), background: t.bg, padding: '10px 14px 14px', margin: '8px 0' }}>
+            <div style={{ ...mono, fontSize: TYPE.tiny, fontWeight: 700, color: t.fg2 }}>phase {s.phaseIndex + 1} of {script.phases.length}</div>
+            <div style={{ fontSize: 24, fontWeight: 800, lineHeight: 1.15 }} data-testid="verify-phase">{s.phase.title}</div>
+            <div style={{ fontSize: TYPE.body, fontWeight: 600, margin: '6px 0' }}>{s.phase.instruction}</div>
+            <div style={{ margin: '10px 0' }}>
+              <Meter t={t} frac={s.phase.minS > 0 ? s.phaseElapsed / s.phase.minS : 1} height={8} color={s.canAdvance ? t.ok : t.accent} />
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <Button kind="primary" disabled={!s.canAdvance} onClick={() => { if (!s.nextPhase()) s.finish(); setTick((n) => n + 1); }}>
                 {s.phaseIndex + 1 < script.phases.length ? 'Next phase' : 'Finish'}
               </Button>
               <Button onClick={() => { s.finish(); setTick((n) => n + 1); }}>Stop early</Button>
-              <span style={{ ...mono, alignSelf: 'center' }}>{s.recording.length} sweeps</span>
+              <span style={{ ...mono, alignSelf: 'center', fontSize: TYPE.label, fontWeight: 700, color: t.fg2 }}>{s.recording.length} sweeps</span>
             </div>
           </div>
         )}
         {s && s.state !== 'ready' && (
           <div>
-            <h4 style={{ margin: '8px 0 4px' }}>{s.state === 'done' ? 'Result' : 'So far'}</h4>
+            <h4 style={subHead(t, 10)}>{s.state === 'done' ? 'Result' : 'So far'}</h4>
             {Object.values(verdicts).map((v) => (
-              <div key={v.channel} style={{ borderBottom: `2px solid ${t.sunk}`, padding: '6px 0' }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <strong style={{ ...mono, minWidth: 110 }}>{v.channel}</strong><VerdictMark status={v.status} />
+              <div key={v.channel} style={{ borderBottom: `1px solid ${t.line}`, padding: '6px 0' }}>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: ch.hit }}>
+                  <strong style={{ ...mono, minWidth: 110, fontSize: TYPE.body, fontWeight: 800 }}>{v.channel}</strong><VerdictMark status={v.status} />
                   {s.state === 'done' && v.status !== SKIP && map?.channels.some((c) => c.name === v.channel) && (
                     <span style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
                       <Button disabled={v.status === FAIL || (v.status === PLAUSIBLE && !force)}
@@ -165,7 +180,7 @@ function ScriptsView(props: VerifyProps) {
                     </span>
                   )}
                 </div>
-                <ul style={{ ...mono, fontSize: 12, margin: '4px 0', paddingLeft: 18 }}>
+                <ul style={{ ...mono, fontSize: TYPE.tiny, lineHeight: 1.5, color: t.fg2, margin: '4px 0', paddingLeft: 18 }}>
                   {v.results.map((r, i) => <li key={i}>{resultLine(r)}</li>)}
                 </ul>
                 {s.state === 'done' && v.status === FAIL && (() => {
@@ -175,7 +190,7 @@ function ScriptsView(props: VerifyProps) {
               </div>
             ))}
             {s.state === 'done' && (
-              <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 8 }}>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
                 <Check checked={force} onChange={setForce}>Accept plausible-only (weak checks) as verified</Check>
                 <Button onClick={() => { session.current = null; setTick((n) => n + 1); }}>New run</Button>
               </div>

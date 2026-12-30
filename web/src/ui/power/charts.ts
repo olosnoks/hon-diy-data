@@ -2,6 +2,10 @@
  * The uPlot charts of F5: the curve (torque and hp vs rpm, the band, the
  * dashed D16Y8 reference, the VTEC zone, the logged maximum, a pull or a
  * baseline to compare with) and the pull trace (rpm, speed, TPS, MAP in time).
+ *
+ * Drawn for the radio in sunlight (0.4.0): series lines 2.5 px or more, axis
+ * figures at 13 px mono and axis labels at 13.5, a hairline grid in t.line,
+ * a soft fill under the hp curve. The legend's text size is set in UPlotChart.
  */
 import type uPlot from 'uplot';
 import { FONTS, type Theme } from '../theme';
@@ -19,10 +23,22 @@ function alpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
+/** A fill that fades from the series' colour at the top of the plot to nothing at the bottom. */
+function softFill(colour: string, top = 0.26): (u: uPlot) => CanvasGradient | string {
+  return (u) => {
+    const { top: y0, height } = u.bbox;
+    if (!(height > 0) || typeof u.ctx.createLinearGradient !== 'function') return alpha(colour, top / 2);
+    const g = u.ctx.createLinearGradient(0, y0, 0, y0 + height);
+    g.addColorStop(0, alpha(colour, top));
+    g.addColorStop(1, alpha(colour, 0));
+    return g;
+  };
+}
+
 function axis(t: Theme, extra: Partial<uPlot.Axis>): uPlot.Axis {
   return {
-    stroke: t.fg, font: `500 11px ${FONTS.mono}`, labelFont: `700 12px ${FONTS.sans}`,
-    grid: { stroke: t.line, width: 1 }, ticks: { stroke: t.line, width: 1 }, ...extra,
+    stroke: t.fg, font: `600 13px ${FONTS.mono}`, labelFont: `700 13.5px ${FONTS.sans}`, labelSize: 28, gap: 6,
+    grid: { stroke: t.line, width: 1 }, ticks: { stroke: t.line, width: 1, size: 6 }, ...extra,
   };
 }
 
@@ -57,15 +73,15 @@ export function curveOptions(t: Theme, overlays: Overlay[], rpmMax: number | nul
   const series: uPlot.Series[] = [
     {},
     { label: 'torque N·m', scale: 'nm', stroke: t.series[0], width: 3.5, spanGaps: true, points: { show: false } },
-    { label: 'hp', scale: 'hp', stroke: t.series[1], width: 3.5, spanGaps: true, points: { show: false } },
-    { label: 'D16Y8 torque (approx.)', scale: 'nm', stroke: t.comment, width: 2, dash: [6, 4], points: { show: false } },
-    { label: 'D16Y8 hp (approx.)', scale: 'hp', stroke: t.comment, width: 2, dash: [6, 4], points: { show: false } },
+    { label: 'hp', scale: 'hp', stroke: t.series[1], width: 3.5, fill: softFill(t.series[1]), spanGaps: true, points: { show: false } },
+    { label: 'D16Y8 torque (approx.)', scale: 'nm', stroke: t.comment, width: 2.5, dash: [7, 5], points: { show: false } },
+    { label: 'D16Y8 hp (approx.)', scale: 'hp', stroke: t.comment, width: 2.5, dash: [7, 5], points: { show: false } },
     { label: 'band low', scale: 'nm', stroke: 'transparent', width: 0, spanGaps: true, points: { show: false } },
     { label: 'band high', scale: 'nm', stroke: 'transparent', width: 0, spanGaps: true, points: { show: false } },
   ];
   for (const o of overlays) {
-    series.push({ label: `${o.label} torque`, scale: 'nm', stroke: o.colour, width: 2, spanGaps: true, points: { show: false } });
-    series.push({ label: `${o.label} hp`, scale: 'hp', stroke: o.colour, width: 2, dash: [2, 3], spanGaps: true, points: { show: false } });
+    series.push({ label: `${o.label} torque`, scale: 'nm', stroke: o.colour, width: 2.5, spanGaps: true, points: { show: false } });
+    series.push({ label: `${o.label} hp`, scale: 'hp', stroke: o.colour, width: 2.5, dash: [3, 4], spanGaps: true, points: { show: false } });
   }
   const draw = (u: uPlot) => {
     const ctx = u.ctx;
@@ -75,24 +91,24 @@ export function curveOptions(t: Theme, overlays: Overlay[], rpmMax: number | nul
     ctx.save();
     // the VTEC zone
     const x0 = Math.max(left, px(VTEC_ZONE[0])), x1 = Math.min(left + width, px(VTEC_ZONE[1]));
-    ctx.fillStyle = alpha(t.warn, 0.25);
+    ctx.fillStyle = alpha(t.warn, 0.2);
     ctx.fillRect(x0, top, x1 - x0, height);
     ctx.fillStyle = t.fg;
-    ctx.font = `700 ${12 * dpr}px ${FONTS.sans}`;
+    ctx.font = `800 ${14 * dpr}px ${FONTS.sans}`;
     ctx.textAlign = 'center';
-    ctx.fillText('VTEC', (x0 + x1) / 2, top + 16 * dpr);
+    ctx.fillText('VTEC', (x0 + x1) / 2, top + 19 * dpr);
     // the highest rpm logged
     if (rpmMax != null && rpmMax > RPM_RANGE[0] && rpmMax < RPM_RANGE[1]) {
       const x = px(rpmMax);
       ctx.strokeStyle = t.alarm;
-      ctx.lineWidth = 1.5 * dpr;
-      ctx.setLineDash([4 * dpr, 3 * dpr]);
+      ctx.lineWidth = 2.5 * dpr;
+      ctx.setLineDash([6 * dpr, 4 * dpr]);
       ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, top + height); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = t.alarm;
-      ctx.font = `700 ${11 * dpr}px ${FONTS.sans}`;
-      ctx.textAlign = x > left + width - 120 * dpr ? 'right' : 'left';
-      ctx.fillText(`logged max ${thousands(rpmMax)}`, x + (ctx.textAlign === 'right' ? -4 : 4) * dpr, top + height - 8 * dpr);
+      ctx.font = `700 ${13.5 * dpr}px ${FONTS.sans}`;
+      ctx.textAlign = x > left + width - 150 * dpr ? 'right' : 'left';
+      ctx.fillText(`logged max ${thousands(rpmMax)}`, x + (ctx.textAlign === 'right' ? -6 : 6) * dpr, top + height - 9 * dpr);
     }
     ctx.restore();
   };
@@ -103,11 +119,11 @@ export function curveOptions(t: Theme, overlays: Overlay[], rpmMax: number | nul
     scales: { x: { time: false, range: RPM_RANGE }, nm: { range: NM_RANGE }, hp: { range: HP_RANGE } },
     axes: [
       axis(t, { label: 'engine rpm', values: (_u, vals) => vals.map((v) => (v % 1000 === 0 ? `${v / 1000}k` : '')) }),
-      axis(t, { scale: 'nm', label: 'torque N·m', labelFont: `700 12px ${FONTS.sans}`, stroke: t.fg }),
+      axis(t, { scale: 'nm', label: 'torque N·m' }),
       axis(t, { scale: 'hp', side: 1, label: 'hp', grid: { show: false } }),
     ],
     series,
-    bands: [{ series: [6, 5], fill: alpha(t.series[0], 0.12) }],
+    bands: [{ series: [6, 5], fill: alpha(t.series[0], 0.16) }],
     hooks: { drawClear: [draw] },
   };
 }
@@ -133,7 +149,7 @@ export function traceOptions(t: Theme, duration: number): ChartOptions {
     const { top, height, left, width } = u.bbox;
     const a = Math.max(left, u.valToPos(0, 'x', true)), b = Math.min(left + width, u.valToPos(duration, 'x', true));
     u.ctx.save();
-    u.ctx.fillStyle = alpha(t.accent, 0.12);
+    u.ctx.fillStyle = alpha(t.accent, 0.14);
     u.ctx.fillRect(a, top, b - a, height);
     u.ctx.restore();
   };
@@ -148,10 +164,10 @@ export function traceOptions(t: Theme, duration: number): ChartOptions {
     ],
     series: [
       {},
-      { label: 'rpm', scale: 'rpm', stroke: t.series[0], width: 2.5, points: { show: false } },
-      { label: 'km/h', scale: 'pct', stroke: t.series[2], width: 2, points: { show: false } },
-      { label: 'TPS %', scale: 'pct', stroke: t.series[4], width: 2, points: { show: false } },
-      { label: 'MAP kPa', scale: 'pct', stroke: t.series[3], width: 2, points: { show: false } },
+      { label: 'rpm', scale: 'rpm', stroke: t.series[0], width: 3, points: { show: false } },
+      { label: 'km/h', scale: 'pct', stroke: t.series[2], width: 2.5, points: { show: false } },
+      { label: 'TPS %', scale: 'pct', stroke: t.series[4], width: 2.5, points: { show: false } },
+      { label: 'MAP kPa', scale: 'pct', stroke: t.series[3], width: 2.5, points: { show: false } },
     ],
     hooks: { drawClear: [draw] },
   };

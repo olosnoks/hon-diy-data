@@ -5,8 +5,14 @@
  * around it and a small timeline; Open in Replay (Enter), Show on GPS map,
  * a note and the owner's own verdict. ↑ / ↓ move through the list; ◀ ▶
  * (PgUp / PgDn) and the dropdown pick the day.
+ *
+ * Looks (0.4.0, docs/design/UI-REFRESH.md): the list's rows carry a stripe in
+ * the event kind's colour, the day buttons, filter chips and actions are as
+ * high as a finger needs (useChrome().hit), and the chosen event is one large
+ * panel with its timeline. On touch the filter chips sit in one row that
+ * scrolls sideways, so the list keeps its height.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { LoadedDrive } from '../../core/types';
 import { useTheme } from '../shell/useTheme';
 import { FONTS, type Theme } from '../theme';
@@ -16,9 +22,27 @@ import { clock, day, length } from '../replay/fmt';
 import { autoVerdict, eventsOf, KIND_ALWAYS, KIND_FILTER, KIND_LABEL, KIND_ORDER, KIND_QUIET, VERDICTS, type DriveEvent, type EventKind } from './detect';
 import { useEventNotes } from './notes';
 import { Timeline } from './Timeline';
+import { Btn, btnStyle, panelFill, panelStyle, rowStyle, TYPE, useChrome } from '../kit';
 
-function badge(t: Theme, kind: EventKind) {
-  const base = { fontSize: 11.5, fontWeight: 800, padding: '3px 7px', width: 96, textAlign: 'center' as const, flexShrink: 0, boxSizing: 'border-box' as const };
+/** The colour of an event kind: the row's stripe and the chosen event's rail. */
+function kindColour(t: Theme, kind: EventKind): string {
+  switch (kind) {
+    case 'stall': return t.alarm;
+    case 'near_stall': return t.warn;
+    case 'vtec': return t.ok;
+    case 'dropout': return t.accent;
+    case 'harsh_accel':
+    case 'harsh_brake':
+    case 'corner':
+    case 'knock': return t.unverified;
+    case 'mark': return t.fg;
+    case 'key_off': return t.rule;
+  }
+}
+
+function badge(t: Theme, kind: EventKind, touch: boolean) {
+  const base = { fontSize: touch ? TYPE.label : TYPE.tiny, fontWeight: 800, letterSpacing: '0.02em', padding: touch ? '5px 4px' : '3px 4px', width: touch ? 128 : 106,
+    textAlign: 'center' as const, whiteSpace: 'nowrap' as const, flexShrink: 0, boxSizing: 'border-box' as const };
   const filled = (bg: string, fg: string) => ({ ...base, background: bg, color: fg, border: `2px solid ${bg}` });
   const outline = (c: string, fg = c) => ({ ...base, border: `2px solid ${c}`, color: fg });
   switch (kind) {
@@ -39,6 +63,7 @@ interface Loaded { drives: LoadedDrive[]; events: DriveEvent[] }
 
 export default function EventsScreen() {
   const t = useTheme();
+  const ch = useChrome();
   const { source, version } = useDriveSource();
   const [days, setDays] = useState<string[]>([]);
   const [dayKey, setDayKey] = useState<string | null>(null);
@@ -100,10 +125,7 @@ export default function EventsScreen() {
     const i = dayIndex - direction;
     if (dayIndex >= 0 && i >= 0 && i < days.length) { setDayKey(days[i]!); setSelId(null); }
   };
-  const dayBtn = (on: boolean) => ({
-    width: 34, minHeight: 30, fontSize: 12, cursor: on ? 'pointer' : 'default', fontFamily: FONTS.sans,
-    background: t.bg, color: on ? t.fg : t.comment, border: `2px solid ${on ? t.rule : t.line}`, padding: 0,
-  });
+  const dayBtn: CSSProperties = { width: ch.hit, padding: 0, flexShrink: 0 };
 
   // keys: ↑ ↓ through the list, Enter opens in Replay, PgUp / PgDn the previous / next day
   useEffect(() => {
@@ -124,13 +146,12 @@ export default function EventsScreen() {
   }, [shown, sel, days, dayKey]);
 
   const totalS = (data?.drives ?? []).reduce((s, d) => s + d.info.durationS, 0);
-  const chip = (on: boolean) => ({
-    fontSize: 12, fontWeight: 700, padding: '5px 10px', cursor: 'pointer', fontFamily: FONTS.sans,
-    background: on ? t.accent : 'transparent', color: on ? t.onAccent : t.fg2, border: `2px solid ${on ? t.rule : t.line}`,
-  });
-  const button = (primary = false) => ({
-    fontFamily: FONTS.sans, fontSize: 13, fontWeight: 700, minHeight: 36, padding: '0 14px', cursor: 'pointer',
-    background: primary ? t.accent : t.bg, color: primary ? t.onAccent : t.fg, border: `2px solid ${primary ? t.accent : t.rule}`,
+  // chips: as high as a finger needs, but narrower than a full button so a row holds more of them
+  const chip: CSSProperties = { padding: `0 ${ch.touch ? 14 : 10}px`, fontSize: ch.touch ? TYPE.body : TYPE.label, flexShrink: 0 };
+  const menuItem = (on: boolean, last = false): CSSProperties => ({
+    display: 'flex', alignItems: 'center', minHeight: ch.hit, boxSizing: 'border-box', textAlign: 'left', padding: '4px 14px',
+    background: on ? t.accent : 'transparent', color: on ? t.onAccent : last ? t.fg2 : t.fg, border: 0, borderBottom: last ? 0 : `1px solid ${t.line}`,
+    fontFamily: FONTS.sans, fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 700, cursor: 'pointer', touchAction: 'manipulation',
   });
   const verdict = sel ? verdicts[sel.id] ?? autoVerdict(sel, events) : '';
   const own = sel ? !!verdicts[sel.id] : false;
@@ -138,38 +159,40 @@ export default function EventsScreen() {
 
   return (
     <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', background: t.bg, color: t.fg, fontFamily: FONTS.sans }}>
-      <section style={{ width: 'clamp(320px, 41%, 560px)', flexShrink: 0, borderRight: `2px solid ${t.rule}`, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px 0', fontSize: 12.5, fontWeight: 600, color: t.fg2 }}>
-          <button type="button" aria-label="Previous day" title="Previous day (PgUp)" disabled={dayIndex < 0 || dayIndex >= days.length - 1}
-            onClick={() => stepDay(-1)} style={dayBtn(dayIndex >= 0 && dayIndex < days.length - 1)}>◀</button>
-          <button type="button" aria-label="Next day" title="Next day (PgDn)" disabled={dayIndex <= 0}
-            onClick={() => stepDay(1)} style={dayBtn(dayIndex > 0)}>▶</button>
-          <select aria-label="Day" value={dayKey ?? ''} disabled={!days.length} onChange={(e) => { setDayKey(e.target.value); setSelId(null); }}
-            style={{ background: t.bg, color: t.fg, border: `1px solid ${t.rule}`, fontFamily: FONTS.sans, fontSize: 12.5, fontWeight: 600, minHeight: 30 }}>
-            {days.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-          <span data-testid="summary">· {data?.drives.length ?? 0} drive{data?.drives.length === 1 ? '' : 's'} · {Math.round(totalS / 60)} min</span>
-        </div>
-        <div role="group" aria-label="Filter" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '10px 12px', borderBottom: `1px solid ${t.rule}` }}>
-          <button type="button" aria-pressed={filter === 'all'} style={chip(filter === 'all')} onClick={() => setFilter('all')}>All {events.filter((e) => !KIND_QUIET.includes(e.kind)).length}</button>
-          {KIND_ORDER.filter((k) => counts[k] || KIND_ALWAYS.includes(k)).map((k) => (
-            <button key={k} type="button" aria-pressed={filter === k} style={chip(filter === k)} onClick={() => setFilter(filter === k ? 'all' : k)}>
-              {KIND_FILTER[k]} {counts[k]}
-            </button>
-          ))}
+      <section style={{ width: ch.touch ? 'clamp(320px, 46%, 620px)' : 'clamp(320px, 41%, 560px)', flexShrink: 0, borderRight: `1px solid ${t.line}`, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <div style={{ flexShrink: 0, background: panelFill(t), borderBottom: `1px solid ${t.line}` }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: ch.gap, padding: `${ch.pad}px 12px 0`, fontSize: TYPE.label, fontWeight: 700, color: t.fg2 }}>
+            <Btn t={t} label="Previous day" title="Previous day (PgUp)" disabled={dayIndex < 0 || dayIndex >= days.length - 1}
+              onClick={() => stepDay(-1)} style={dayBtn}>◀</Btn>
+            <Btn t={t} label="Next day" title="Next day (PgDn)" disabled={dayIndex <= 0}
+              onClick={() => stepDay(1)} style={dayBtn}>▶</Btn>
+            <select aria-label="Day" value={dayKey ?? ''} disabled={!days.length} onChange={(e) => { setDayKey(e.target.value); setSelId(null); }}
+              style={{ background: t.sunk, color: t.fg, border: `2px solid ${t.rule}`, fontFamily: FONTS.mono, fontSize: ch.touch ? TYPE.title : TYPE.label, fontWeight: 700,
+                minHeight: ch.hit, boxSizing: 'border-box', padding: '0 8px', minWidth: 0 }}>
+              {days.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <span data-testid="summary" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>· {data?.drives.length ?? 0} drive{data?.drives.length === 1 ? '' : 's'} · {Math.round(totalS / 60)} min</span>
+          </div>
+          <div role="group" aria-label="Filter" style={{ display: 'flex', gap: 6, flexWrap: ch.touch ? 'nowrap' : 'wrap', overflowX: ch.touch ? 'auto' : undefined, padding: `${ch.pad}px 12px` }}>
+            <Btn t={t} pressed={filter === 'all'} style={chip} onClick={() => setFilter('all')}>All {events.filter((e) => !KIND_QUIET.includes(e.kind)).length}</Btn>
+            {KIND_ORDER.filter((k) => counts[k] || KIND_ALWAYS.includes(k)).map((k) => (
+              <Btn key={k} t={t} pressed={filter === k} style={{ ...chip, boxShadow: `inset 0 -3px 0 ${kindColour(t, k)}` }} onClick={() => setFilter(filter === k ? 'all' : k)}>
+                {KIND_FILTER[k]} {counts[k]}
+              </Btn>
+            ))}
+          </div>
         </div>
         <div role="listbox" aria-label="Events" style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto' }}>
-          {!shown.length && <div style={{ padding: 16, color: t.fg2, fontSize: 14 }}>{status || (events.length ? 'None of this kind.' : 'No events in these drives.')}</div>}
+          {!shown.length && <div style={{ padding: 16, color: t.fg2, fontSize: TYPE.body, fontWeight: 600 }}>{status || (events.length ? 'None of this kind.' : 'No events in these drives.')}</div>}
           {shown.map((e) => {
             const on = e === sel;
             return (
               <div key={e.id} role="option" aria-selected={on} data-event={e.kind}
                 onClick={() => { setSelId(e.id); setEditing(null); setVerdictMenu(false); }} onDoubleClick={() => openInReplay(e.drive, e.t)}
-                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderBottom: `1px solid ${t.line}`, cursor: 'pointer',
-                  borderLeft: `5px solid ${on ? t.accent : 'transparent'}`, background: on ? t.sunk : 'transparent' }}>
-                <span style={{ fontFamily: FONTS.mono, fontSize: 13, fontWeight: 700, width: 70, flexShrink: 0 }}>{clock(e.unix)}</span>
-                <span style={badge(t, e.kind)}>{KIND_LABEL[e.kind]}</span>
-                <span style={{ fontSize: 13, color: t.fg2, flex: '1 1 0', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                style={rowStyle(t, { hit: ch.hit, selected: on, colour: kindColour(t, e.kind) })}>
+                <span style={{ fontFamily: FONTS.mono, fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 800, letterSpacing: '-0.02em', width: ch.touch ? 78 : 70, flexShrink: 0 }}>{clock(e.unix)}</span>
+                <span style={badge(t, e.kind, ch.touch)}>{KIND_LABEL[e.kind]}</span>
+                <span style={{ fontSize: ch.touch ? TYPE.body : TYPE.label, color: on ? t.fg : t.fg2, flex: '1 1 0', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {e.text}{notes[e.id] ? ` · ✎ ${notes[e.id]}` : ''}
                 </span>
               </div>
@@ -178,55 +201,59 @@ export default function EventsScreen() {
         </div>
       </section>
 
-      <section style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', padding: '12px 16px', gap: 10, minHeight: 0 }}>
+      <section style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', padding: ch.pad, minHeight: 0 }}>
         {sel && drive ? (
-          <>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-              <span style={{ fontFamily: FONTS.mono, fontSize: 20, fontWeight: 700 }}>{clock(sel.unix)}</span>
-              <span data-testid="title" style={{ fontSize: 20, fontWeight: 800 }}>{sel.title}</span>
-              <span data-testid="verdict" style={{ fontSize: 13, fontWeight: 700, color: hot ? t.alarm : own ? t.accent : t.fg2 }}>{verdict}{own ? ' (yours)' : ''}</span>
-              <span style={{ fontSize: 12, color: t.fg2, marginLeft: 'auto' }}>{sel.drive} · {length(drive.info.durationS)}</span>
+          <div style={{ ...panelStyle(t, { rail: kindColour(t, sel.kind), cut: false }), flexGrow: 1, display: 'flex', flexDirection: 'column', gap: ch.gap, padding: '10px 14px 12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', paddingBottom: 8, borderBottom: `1px solid ${t.line}` }}>
+              <span style={{ fontFamily: FONTS.mono, fontSize: ch.touch ? TYPE.value : 22, fontWeight: 800, letterSpacing: '-0.03em', lineHeight: 1.05 }}>{clock(sel.unix)}</span>
+              <span data-testid="title" style={{ fontSize: ch.touch ? 24 : 20, fontWeight: 800 }}>{sel.title}</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 800,
+                ...(hot ? { background: t.alarm, color: t.onAlarm, padding: '3px 10px' } : own ? { color: t.accent, border: `2px solid ${t.accent}`, padding: '1px 8px' } : { color: t.fg2 }) }}>
+                {hot && <svg aria-hidden width="14" height="13" viewBox="0 0 14 13"><path d="M7 0 L14 13 L0 13 Z" fill={t.onAlarm} /></svg>}
+                <span data-testid="verdict">{verdict}{own ? ' (yours)' : ''}</span>
+              </span>
+              <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, color: t.fg2, marginLeft: 'auto' }}>{sel.drive} · {length(drive.info.durationS)}</span>
             </div>
             {sel.why && (
-              <div data-testid="why" style={{ background: t.sunk, padding: '10px 12px', fontSize: 14, lineHeight: 1.45 }}>
+              <div data-testid="why" style={{ background: t.sunk, padding: '10px 12px', fontSize: ch.touch ? TYPE.title : TYPE.body, lineHeight: 1.4 }}>
                 <strong>Why:</strong> {sel.why}
               </div>
             )}
             {notes[sel.id] && editing !== sel.id && (
-              <div data-testid="note" style={{ borderLeft: `4px solid ${t.accent}`, padding: '4px 10px', fontSize: 14 }}><strong>Note:</strong> {notes[sel.id]}</div>
+              <div data-testid="note" style={{ borderLeft: `4px solid ${t.accent}`, padding: '4px 10px', fontSize: ch.touch ? TYPE.title : TYPE.body }}><strong>Note:</strong> {notes[sel.id]}</div>
             )}
             {editing === sel.id && (
               <NoteEditor theme={t} initial={notes[sel.id] ?? ''} onCancel={() => setEditing(null)}
                 onSave={(text) => { setNote(sel, text); setEditing(null); }} />
             )}
-            {noteError && <div role="alert" style={{ color: t.alarm, fontSize: 13, fontWeight: 700 }}>{noteError}</div>}
-            <figure style={{ margin: 0, flexGrow: 1, minHeight: 120, border: `1px solid ${t.rule}` }}>
+            {noteError && <div role="alert" style={{ background: t.alarm, color: t.onAlarm, padding: '6px 10px', fontSize: TYPE.body, fontWeight: 800 }}>{noteError}</div>}
+            <figure style={{ margin: 0, flexGrow: 1, minHeight: 120, background: t.bg, border: `1px solid ${t.line}` }}>
               <Timeline drive={drive} event={sel} theme={t} />
             </figure>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', position: 'relative' }}>
-              <button type="button" style={button(true)} onClick={() => openInReplay(sel.drive, sel.t)}>Open in Replay (F4)</button>
-              <button type="button" style={button()} onClick={() => showOnMap(sel.drive, sel.t)} disabled={!drive.gps.t.length}
-                title={drive.gps.t.length ? '' : 'No GPS in this drive'}>Show on GPS map</button>
-              <button type="button" style={button()} onClick={() => { setEditing(sel.id); setVerdictMenu(false); }}>{notes[sel.id] ? 'Edit the note' : 'Add a note'}</button>
-              <button type="button" style={button()} aria-expanded={verdictMenu} onClick={() => setVerdictMenu((v) => !v)}>Change verdict</button>
+            <div style={{ display: 'flex', gap: ch.gap, flexWrap: 'wrap', position: 'relative', flexShrink: 0 }}>
+              <Btn t={t} primary onClick={() => openInReplay(sel.drive, sel.t)}>Open in Replay (F4)</Btn>
+              <Btn t={t} onClick={() => showOnMap(sel.drive, sel.t)} disabled={!drive.gps.t.length}
+                title={drive.gps.t.length ? '' : 'No GPS in this drive'}>Show on GPS map</Btn>
+              <Btn t={t} onClick={() => { setEditing(sel.id); setVerdictMenu(false); }}>{notes[sel.id] ? 'Edit the note' : 'Add a note'}</Btn>
+              <button type="button" style={btnStyle(t, { hit: ch.hit, pressed: verdictMenu })} aria-expanded={verdictMenu} onClick={() => setVerdictMenu((v) => !v)}>Change verdict</button>
               {verdictMenu && (
-                <div role="menu" aria-label="Verdict" style={{ position: 'absolute', bottom: 44, right: 0, background: t.panel, border: `2px solid ${t.rule}`, display: 'flex', flexDirection: 'column', minWidth: 200, zIndex: 10 }}>
+                <div role="menu" aria-label="Verdict" style={{ position: 'absolute', bottom: ch.hit + 8, right: 0, background: t.panel, border: `1px solid ${t.rule}`, borderLeft: `4px solid ${t.accent}`,
+                  display: 'flex', flexDirection: 'column', minWidth: 220, maxHeight: '70vh', overflowY: 'auto', zIndex: 10 }}>
                   {VERDICTS.map((v) => (
                     <button key={v} type="button" role="menuitemradio" aria-checked={verdicts[sel.id] === v}
                       onClick={() => { setVerdict(sel, v); setVerdictMenu(false); }}
-                      style={{ textAlign: 'left', padding: '8px 12px', background: verdicts[sel.id] === v ? t.accent : 'transparent', color: verdicts[sel.id] === v ? t.onAccent : t.fg,
-                        border: 0, borderBottom: `1px solid ${t.line}`, fontFamily: FONTS.sans, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{v}</button>
+                      style={menuItem(verdicts[sel.id] === v)}>{v}</button>
                   ))}
                   <button type="button" role="menuitemradio" aria-checked={!own} onClick={() => { setVerdict(sel, null); setVerdictMenu(false); }}
-                    style={{ textAlign: 'left', padding: '8px 12px', background: 'transparent', color: t.fg2, border: 0, fontFamily: FONTS.sans, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                    style={menuItem(false, true)}>
                     automatic: {autoVerdict(sel, events)}
                   </button>
                 </div>
               )}
             </div>
-          </>
+          </div>
         ) : (
-          <div style={{ color: t.fg2, fontSize: 15, fontWeight: 600 }}>{status || 'Pick an event on the left.'}</div>
+          <div style={{ ...panelStyle(t), padding: '14px 16px', color: t.fg2, fontSize: ch.touch ? TYPE.title : TYPE.body, fontWeight: 600 }}>{status || 'Pick an event on the left.'}</div>
         )}
       </section>
     </div>
@@ -234,14 +261,16 @@ export default function EventsScreen() {
 }
 
 function NoteEditor({ theme: t, initial, onSave, onCancel }: { theme: Theme; initial: string; onSave(text: string): void; onCancel(): void }) {
+  const ch = useChrome();
   const [text, setText] = useState(initial);
   return (
-    <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+    <div style={{ display: 'flex', gap: ch.gap, alignItems: 'flex-start', flexShrink: 0 }}>
       <textarea aria-label="Note" value={text} autoFocus rows={2} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) onSave(text); if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}
-        style={{ flexGrow: 1, background: t.bg, color: t.fg, border: `2px solid ${t.accent}`, fontFamily: FONTS.sans, fontSize: 14, padding: 6, resize: 'vertical' }} />
-      <button type="button" onClick={() => onSave(text)} style={{ fontFamily: FONTS.sans, fontSize: 13, fontWeight: 700, minHeight: 36, padding: '0 14px', background: t.accent, color: t.onAccent, border: `2px solid ${t.accent}`, cursor: 'pointer' }}>Save</button>
-      <button type="button" onClick={onCancel} style={{ fontFamily: FONTS.sans, fontSize: 13, fontWeight: 700, minHeight: 36, padding: '0 14px', background: t.bg, color: t.fg, border: `2px solid ${t.rule}`, cursor: 'pointer' }}>Cancel</button>
+        style={{ flexGrow: 1, minWidth: 0, minHeight: ch.hit, boxSizing: 'border-box', background: t.bg, color: t.fg, border: `2px solid ${t.accent}`, fontFamily: FONTS.sans,
+          fontSize: ch.touch ? TYPE.title : TYPE.body, padding: 8, resize: 'vertical' }} />
+      <Btn t={t} primary onClick={() => onSave(text)}>Save</Btn>
+      <Btn t={t} onClick={onCancel}>Cancel</Btn>
     </div>
   );
 }

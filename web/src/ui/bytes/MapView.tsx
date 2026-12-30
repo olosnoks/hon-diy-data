@@ -1,8 +1,14 @@
 /** Address map: the TOML text and a form over it, validation, verified /
  *  suspect marks with evidence, version bump, a diff against the saved map
- *  and the version hash the CYD checks. */
+ *  and the version hash the CYD checks.
+ *
+ *  Look (0.4.0): the cards come from controls.tsx; inside them the channel
+ *  table has rows a finger can pick (useChrome().hit) with an accent stripe
+ *  on the chosen one, the form's fields line up at the same height, and the
+ *  check result and the diff sit in sunk blocks with a rail in their colour. */
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
+import { TYPE, useChrome } from '../kit';
 import { Button, Card, downloadFile, mono, Note, Select, StatusMark, TextArea, TextInput, useTheme } from './controls';
 import { hex2 } from './model/hex';
 import {
@@ -20,6 +26,7 @@ export function tryParse(text: string): { map: ParsedMap | null; error: string }
 function ChannelForm(props: { ch: MapChannel; onApply: (changes: Record<string, unknown>) => void; onMark: (s: Status, note: string) => void }) {
   const { ch } = props;
   const t = useTheme();
+  const { hit } = useChrome();
   const [addr, setAddr] = useState(`0x${hex2(ch.addr)}`);
   const [length, setLength] = useState(String(ch.length));
   const [endian, setEndian] = useState(ch.endian);
@@ -47,11 +54,12 @@ function ChannelForm(props: { ch: MapChannel; onApply: (changes: Record<string, 
     if ('addr' in changes || 'length' in changes || 'endian' in changes || 'formula' in changes) changes.status = 'unverified';
     props.onApply(changes);
   };
-  const row = { display: 'grid', gridTemplateColumns: '90px 1fr', gap: 8, alignItems: 'center', marginBottom: 6 } as const;
+  const row: CSSProperties = { display: 'grid', gridTemplateColumns: '90px minmax(0, 1fr)', gap: 8, alignItems: 'center', minHeight: hit, marginBottom: 6,
+    ...mono, fontSize: TYPE.label, fontWeight: 700, color: t.fg2 };
   return (
     <div>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
-        <strong style={{ ...mono, fontSize: 16 }}>{ch.name}</strong><StatusMark status={ch.status} />
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: `1px solid ${t.line}` }}>
+        <strong style={{ ...mono, fontSize: 22, fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.1 }}>{ch.name}</strong><StatusMark status={ch.status} />
       </div>
       <label style={row}>addr<TextInput aria-label="addr" value={addr} onChange={setAddr} monospace /></label>
       <label style={row}>length<TextInput aria-label="length" value={length} onChange={setLength} monospace /></label>
@@ -60,13 +68,13 @@ function ChannelForm(props: { ch: MapChannel; onApply: (changes: Record<string, 
       <label style={row}>units<TextInput aria-label="units" value={units} onChange={setUnits} /></label>
       <label style={row}>label<TextInput aria-label="label" value={label} onChange={setLabel} /></label>
       <label style={row}>notes<TextInput aria-label="notes" value={notes} onChange={setNotes} /></label>
-      {err && <Note style={{ color: t.alarm }}>{err}</Note>}
+      {err && <Note style={{ color: t.alarm, fontWeight: 700 }}>{err}</Note>}
       <Button onClick={apply}>Apply to the text</Button>
       <Note>A new address, length, byte order or formula resets the channel to unverified.</Note>
       {ch.evidence && (
         <Note><strong>Evidence:</strong> {ch.evidence.method} {ch.evidence.result} {ch.evidence.date} · {ch.evidence.summary}</Note>
       )}
-      <div style={{ marginTop: 8 }}>
+      <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${t.line}` }}>
         <TextInput aria-label="why" value={note} onChange={setNote} placeholder="why (goes into the evidence)" style={{ width: '100%', marginBottom: 6 }} />
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <Button onClick={() => props.onMark('verified', note)}>Mark verified</Button>
@@ -81,6 +89,7 @@ function ChannelForm(props: { ch: MapChannel; onApply: (changes: Record<string, 
 export function MapView(props: { savedText: string; text: string; setText: (t: string) => void; saveMap: ((t: string) => Promise<void>) | null;
   onSaved?: (t: string) => void }) {
   const t = useTheme();
+  const { hit, gap } = useChrome();
   const { text, setText } = props;
   const parsed = useMemo(() => tryParse(text), [text]);
   const saved = useMemo(() => tryParse(props.savedText), [props.savedText]);
@@ -104,8 +113,12 @@ export function MapView(props: { savedText: string; text: string; setText: (t: s
       setMsg('downloaded addressmap.toml (no map store in this build)');
     }
   };
+  const th: CSSProperties = { padding: '6px 8px', fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.07em', color: t.fg2, borderBottom: `1px solid ${t.rule}`, whiteSpace: 'nowrap' };
+  const td: CSSProperties = { padding: '4px 8px', height: hit, boxSizing: 'border-box' };
+  const num: CSSProperties = { ...td, ...mono, fontWeight: 700 };
+  const bad = problems.some((p) => !p.startsWith('note:'));
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 8, height: '100%', minHeight: 0 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap, height: '100%', minHeight: 0 }}>
       <Card title={map ? `${map.version} · #${map.hash}` : 'Address map (does not load)'} right={
         <div style={{ display: 'flex', gap: 6 }}>
           <Button active={mode === 'form'} onClick={() => setMode('form')}>Channels</Button>
@@ -115,17 +128,17 @@ export function MapView(props: { savedText: string; text: string; setText: (t: s
         {mode === 'text' ? (
           <TextArea aria-label="address map TOML" value={text} onChange={setText} rows={30} style={{ height: '100%', minHeight: 420 }} />
         ) : map ? (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead><tr style={{ ...mono, fontSize: 12, textAlign: 'left' }}><th>NAME</th><th>ADDR</th><th>LEN</th><th>FORMULA</th><th>UNITS</th><th>STATUS</th></tr></thead>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: TYPE.label }}>
+            <thead><tr style={{ ...mono, textAlign: 'left' }}><th style={{ ...th, borderLeft: '4px solid transparent' }}>NAME</th><th style={th}>ADDR</th><th style={th}>LEN</th><th style={th}>FORMULA</th><th style={th}>UNITS</th><th style={th}>STATUS</th></tr></thead>
             <tbody>
               {map.channels.map((c) => {
                 const on = c.name === sel;
                 return (
                   <tr key={c.name} onClick={() => setSel(c.name)} aria-selected={on}
-                    style={{ cursor: 'pointer', background: on ? t.sunk : 'transparent', borderBottom: `1px solid ${t.line}`, outline: on ? `2px solid ${t.fg}` : 'none' }}>
-                    <td style={{ ...mono, fontWeight: 700, padding: '5px 4px' }}>{c.name}</td>
-                    <td style={mono}>0x{hex2(c.addr)}</td><td style={mono}>{c.length}</td>
-                    <td style={{ ...mono, fontSize: 12 }}>{c.formula}</td><td>{c.units}</td><td><StatusMark status={c.status} /></td>
+                    style={{ cursor: 'pointer', background: on ? t.sunk : 'transparent', borderBottom: `1px solid ${t.line}`, outline: on ? `2px solid ${t.accent}` : 'none', outlineOffset: -2, touchAction: 'manipulation' }}>
+                    <td style={{ ...td, ...mono, fontSize: TYPE.body, fontWeight: 800, borderLeft: `4px solid ${on ? t.accent : 'transparent'}` }}>{c.name}</td>
+                    <td style={num}>0x{hex2(c.addr)}</td><td style={num}>{c.length}</td>
+                    <td style={{ ...td, ...mono, fontSize: TYPE.tiny, color: t.fg2, wordBreak: 'break-word' }}>{c.formula}</td><td style={{ ...td, fontWeight: 600 }}>{c.units}</td><td style={{ ...td, whiteSpace: 'nowrap' }}><StatusMark status={c.status} /></td>
                   </tr>
                 );
               })}
@@ -133,7 +146,7 @@ export function MapView(props: { savedText: string; text: string; setText: (t: s
           </table>
         ) : <Note style={{ color: t.alarm }}>{parsed.error}</Note>}
       </Card>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap, minHeight: 0 }}>
         <Card title="Edit" style={{ flex: '1 1 auto' }}>
           {ch ? (
             <ChannelForm key={`${ch.name}:${text.length}`} ch={ch}
@@ -145,7 +158,9 @@ export function MapView(props: { savedText: string; text: string; setText: (t: s
           ) : <Note>Pick a channel, or edit the TOML directly. Marks keep the file's comments; the hash only moves when decoding changes.</Note>}
         </Card>
         <Card title="Check, version and save" style={{ flex: '0 0 auto', maxHeight: 300 }}>
-          <div style={{ ...mono, fontSize: 13, marginBottom: 6 }} data-testid="map-validation">
+          <div data-testid="map-validation" data-ok={!bad}
+            style={{ ...mono, fontSize: TYPE.label, fontWeight: 700, lineHeight: 1.45, whiteSpace: 'pre-wrap', marginBottom: 8, padding: '6px 10px', background: t.sunk,
+              color: bad ? t.fg : t.ok, borderLeft: `4px solid ${bad ? t.alarm : t.ok}` }}>
             {problems.length === 0 ? 'OK  the map loads' : problems.map((p, i) => <div key={i} style={{ color: p.startsWith('note:') ? t.fg2 : t.alarm }}>{p.startsWith('note:') ? '' : 'NO  '}{p}</div>)}
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -155,12 +170,12 @@ export function MapView(props: { savedText: string; text: string; setText: (t: s
           </div>
           {msg && <Note>{msg}</Note>}
           {diff && diff.changes.length > 0 && (
-            <div style={{ marginTop: 6 }}>
+            <div style={{ marginTop: 8, padding: '6px 10px', background: t.sunk, borderLeft: `4px solid ${diff.decodeChanged ? t.warn : t.accent}`, fontSize: TYPE.label }}>
               <strong>Changes against the saved map{diff.decodeChanged ? ` (decoding changed: #${saved.map!.hash} → #${map!.hash})` : ' (decoding unchanged)'}:</strong>
-              <ul style={{ ...mono, fontSize: 12, margin: '4px 0', paddingLeft: 18 }}>
+              <ul style={{ ...mono, fontSize: TYPE.tiny, lineHeight: 1.5, margin: '4px 0', paddingLeft: 18 }}>
                 {diff.changes.slice(0, 40).map((c, i) => <li key={i}>{changeText(c)}</li>)}
               </ul>
-              {diff.decodeChanged && map!.version === saved.map!.version && <Note style={{ color: t.warn }}>Decoding changed but the version did not: bump it, the version goes into every log.</Note>}
+              {diff.decodeChanged && map!.version === saved.map!.version && <Note style={{ color: t.warn, fontWeight: 700 }}>Decoding changed but the version did not: bump it, the version goes into every log.</Note>}
             </div>
           )}
         </Card>

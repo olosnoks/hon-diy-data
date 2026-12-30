@@ -1,11 +1,13 @@
 /**
- * The top bar (design canvas, every artboard): HONDALOG wordmark, the F1-F8
- * keys (tappable on touch), then the always-on status: ECU link and read
- * rate, REC, stall catcher, CYD black box, the theme toggle (◐ F9) and a
- * MARK button (Space).
+ * The top bar, on every screen: the SKONDATA wordmark, the F1-F8 screens as
+ * tabs (the chosen one filled with the accent; on a touch screen the name
+ * alone, larger), then the always-on status as small sunk pills: ECU link
+ * and read rate, REC, stall catcher, drives to send, CYD black box. On the
+ * right the theme toggle (◐ F9) and the accent MARK button (Space), wider on
+ * touch. The bar is useChrome().topH high; the status drops detail until it
+ * fits (FIT_LEVELS).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { useTouchOnly } from './touch';
 import { isNativeApp } from '../../platform/native';
 import { SCREENS, useSession, type CydStatus, type EcuStatus, type StallStatus } from '../../core/session';
 import type { Theme } from '../theme';
@@ -14,10 +16,12 @@ import { cydConnectAction } from './actions';
 import { mmss, rate } from './format';
 import { useStageSize } from './Stage';
 import { useTheme } from './useTheme';
+import { TYPE, useChrome } from '../kit';
 
 /** Below this stage width (design px) the bar tightens: a 1024 x 600 head unit gets a 1140 px wide stage. */
 export const NARROW_BELOW = 1300;
 
+/** The bar's height with a mouse; on touch it is useChrome().topH. */
 export const TOPBAR_H = 40;
 
 /**
@@ -97,40 +101,52 @@ function useSecondTick(on: boolean): number {
   return now;
 }
 
+/** A status item's button: the whole height of the bar is the target, the pill inside is what shows. */
 const chipBtn: CSSProperties = {
-  display: 'flex', alignItems: 'center', gap: 6, background: 'transparent', border: 0,
-  padding: 0, cursor: 'pointer', fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', height: '100%',
+  display: 'flex', alignItems: 'center', background: 'transparent', border: 0, color: 'inherit', fontFamily: 'inherit',
+  padding: 0, cursor: 'pointer', fontSize: TYPE.label, fontWeight: 600, whiteSpace: 'nowrap', height: '100%', flexShrink: 0,
+  touchAction: 'manipulation',
 };
 
-/** The chip's body; a bad chip is filled with the alarm colour, 6 px past either end (desktop draw_chip). */
-function ChipBody({ c, t }: { c: Chip; t: Theme }) {
+/** A small sunk pill; `fill` (the alarm colour) takes the place of the sunk fill. */
+function pill(t: Theme, touch: boolean, fill?: string): CSSProperties {
+  return {
+    display: 'flex', alignItems: 'center', gap: 6, boxSizing: 'border-box', height: touch ? 34 : 26, padding: touch ? '0 10px' : '0 8px',
+    background: fill ?? t.sunk, border: `1px solid ${fill ?? t.line}`, borderRadius: 3, whiteSpace: 'nowrap',
+    fontSize: TYPE.label, lineHeight: 1,
+  };
+}
+
+/** The chip's body: a sunk pill; a bad chip is filled with the alarm colour. */
+function ChipBody({ c, t, touch }: { c: Chip; t: Theme; touch: boolean }) {
   return (
     <span data-bad={c.bad ? 'true' : undefined}
-      style={{ display: 'flex', alignItems: 'center', gap: 6, color: c.bad ? t.onAlarm : t.fg, fontWeight: c.bad ? 800 : 600,
-        ...(c.bad ? { background: t.alarm, padding: '3px 6px' } : {}) }}>
+      style={{ ...pill(t, touch, c.bad ? t.alarm : undefined), color: c.bad ? t.onAlarm : t.fg, fontWeight: c.bad ? 800 : 600 }}>
       <LampIcon shape={c.shape} color={c.color} />
       {c.text}
-      {c.figures?.map((f) => <span key={f} style={{ fontFamily: FONTS.mono, fontWeight: 700 }}>{' '}{f}</span>)}
+      {c.figures?.map((f) => <span key={f} style={{ fontFamily: FONTS.mono, fontWeight: 700, letterSpacing: '-0.02em' }}>{' '}{f}</span>)}
     </span>
   );
 }
 
-/** ◐ F9: the theme toggle, a tap target for the head unit (desktop BarButton "half"). */
-function ThemeButton({ t, narrow }: { t: Theme; narrow: boolean }) {
+/** ◐ F9: the theme toggle, a tap target for the head unit. */
+function ThemeButton({ t, narrow, hit }: { t: Theme; narrow: boolean; hit: number }) {
   const name = t.name === 'dracula' ? 'Dracula' : 'Darker';
   return (
     <button type="button" data-testid="theme-toggle" aria-label={`Theme: ${name}. F9 switches Dracula / Darker`}
       title={`Theme: ${name}. F9 switches Dracula / Darker`} onClick={() => useSession.getState().toggleTheme()}
-      style={{ display: 'flex', alignItems: 'center', gap: 6, border: 0, borderLeft: `2px solid ${t.rule}`, background: t.bg, color: t.fg,
-        padding: narrow ? '0 7px' : '0 10px', cursor: 'pointer', flexShrink: 0, minWidth: 44, justifyContent: 'center' }}>
-      <span aria-hidden style={{ fontSize: 14, lineHeight: 1 }}>◐</span>
-      <span style={{ fontFamily: FONTS.mono, fontSize: 11, fontWeight: 700, border: `1.5px solid ${t.fg}`, padding: '0 4px' }}>F9</span>
+      style={{ display: 'flex', alignItems: 'center', gap: 6, border: 0, borderLeft: `1px solid ${t.line}`, background: 'transparent', color: t.fg,
+        padding: narrow ? '0 7px' : '0 10px', cursor: 'pointer', flexShrink: 0, minWidth: Math.max(44, hit), justifyContent: 'center', touchAction: 'manipulation' }}>
+      <span aria-hidden style={{ fontSize: hit >= 48 ? 20 : 14, lineHeight: 1 }}>◐</span>
+      <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, border: `1px solid ${t.rule}`, borderRadius: 2, padding: '0 4px', color: t.fg2 }}>F9</span>
     </button>
   );
 }
 
 export function TopBar() {
   const t = useTheme();
+  const ch = useChrome();
+  const touch = ch.touch;
   const screen = useSession((s) => s.screen);
   const setScreen = useSession((s) => s.setScreen);
   const ecu = useSession((s) => s.ecu);
@@ -142,10 +158,9 @@ export function TopBar() {
   const now = useSecondTick(rec.active);
   const stageW = useStageSize().width;
   const narrow = stageW < NARROW_BELOW;
-  const touch = useTouchOnly();
   // fit: start from everything whenever what is shown changes, then drop until it fits
   const statusRef = useRef<HTMLDivElement>(null);
-  const fitKey = `${ecu.state}|${ecu.errors > 0}|${ecu.detail ?? ''}|${stall.state}|${cyd.state}|${cyd.mapMatch}|${rec.active}|${unsent}|${Math.round(stageW)}`;
+  const fitKey = `${ecu.state}|${ecu.errors > 0}|${ecu.detail ?? ''}|${stall.state}|${cyd.state}|${cyd.mapMatch}|${rec.active}|${unsent}|${Math.round(stageW)}|${touch}`;
   const [fitState, setFitState] = useState({ key: fitKey, level: 0 });
   const fit = fitState.key === fitKey ? fitState.level : 0;
   useLayoutEffect(() => {
@@ -158,18 +173,20 @@ export function TopBar() {
   const c = cydChip(cyd, t);
   const st = stallText(stall, narrow || fit >= 1);
   const elapsed = rec.active && rec.startedUnixMs !== null ? (now - rec.startedUnixMs) / 1000 : 0;
+  const side = narrow ? '0 8px' : '0 12px';
 
   return (
     <header
       style={{
-        display: 'flex', alignItems: 'stretch', height: TOPBAR_H, flexShrink: 0,
-        borderBottom: `2px solid ${t.rule}`, background: t.bg, color: t.fg, fontFamily: FONTS.sans,
+        display: 'flex', alignItems: 'stretch', height: ch.topH, flexShrink: 0, boxSizing: 'border-box',
+        borderBottom: `1px solid ${t.line}`, background: t.panel, color: t.fg, fontFamily: FONTS.sans,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', padding: narrow ? '0 8px' : '0 14px', fontWeight: 800, fontSize: narrow ? 13 : 15, borderRight: `2px solid ${t.rule}` }}>
+      <div style={{ display: 'flex', alignItems: 'center', padding: side, fontWeight: 800, fontSize: narrow ? 13.5 : touch ? 17 : 15,
+        letterSpacing: '0.06em', borderLeft: `4px solid ${t.accent}`, borderRight: `1px solid ${t.line}`, flexShrink: 0 }}>
         SKONDATA
       </div>
-      <nav role="tablist" aria-label="Screens" style={{ display: 'flex', alignItems: 'stretch' }}>
+      <nav role="tablist" aria-label="Screens" style={{ display: 'flex', alignItems: 'stretch', flexShrink: 0 }}>
         {SCREENS.map((s) => {
           const on = s.id === screen;
           return (
@@ -180,21 +197,23 @@ export function TopBar() {
               aria-selected={on}
               onClick={() => setScreen(s.id)}
               style={{
-                display: 'flex', alignItems: 'center', gap: narrow ? 3 : 5, padding: narrow ? '0 6px' : '0 10px', border: 0,
-                borderRight: `1px solid ${t.line}`, cursor: 'pointer', minWidth: 44,
-                background: on ? t.accent : 'transparent', color: on ? t.onAccent : t.fg,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: narrow ? 3 : 5, boxSizing: 'border-box',
+                padding: touch ? (narrow ? '0 8px' : '0 13px') : narrow ? '0 6px' : '0 10px', border: 0,
+                borderRight: `1px solid ${t.line}`, cursor: 'pointer', minWidth: Math.max(44, ch.hit), fontFamily: FONTS.sans,
+                background: on ? t.accent : 'transparent', color: on ? t.onAccent : t.fg, touchAction: 'manipulation',
               }}
             >
-              <span style={{ fontFamily: FONTS.mono, fontSize: 11, fontWeight: 700 }}>{s.key}</span>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>{s.name}</span>
+              {/* no F key on a touch screen: the name alone, larger */}
+              {!touch && <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, color: on ? t.onAccent : t.fg2 }}>{s.key}</span>}
+              <span style={{ fontSize: touch ? 16 : TYPE.label, fontWeight: on ? 800 : 700 }}>{s.name}</span>
             </button>
           );
         })}
       </nav>
       <div style={{ flexGrow: 1 }} />
-      <div ref={statusRef} data-fit={fit} style={{ display: 'flex', alignItems: 'center', gap: narrow ? 9 : 14, padding: narrow ? '0 8px' : '0 14px', borderLeft: `2px solid ${t.rule}`, minWidth: 0, overflow: 'hidden' }}>
+      <div ref={statusRef} data-fit={fit} style={{ display: 'flex', alignItems: 'center', gap: narrow ? 6 : 8, padding: narrow ? '0 6px' : '0 10px', minWidth: 0, overflow: 'hidden' }}>
         <button type="button" title="Connection (F8 Setup)" onClick={() => setScreen('setup')} style={chipBtn} data-testid="status-ecu">
-          <ChipBody c={e} t={t} />
+          <ChipBody c={e} t={t} touch={touch} />
         </button>
         <button
           type="button"
@@ -203,16 +222,18 @@ export function TopBar() {
           style={chipBtn}
           data-testid="status-rec"
         >
-          <LampIcon shape={rec.active ? 'dot' : 'ring'} color={rec.active ? t.alarm : t.comment} />
-          {rec.active ? (
-            fit >= 3 ? 'REC' : <>REC <span style={{ fontFamily: FONTS.mono, fontWeight: 700 }}>{mmss(elapsed)}</span></>
-          ) : 'REC off'}
+          <span style={{ ...pill(t, touch), color: t.fg, fontWeight: rec.active ? 800 : 600, ...(rec.active ? { borderColor: t.alarm } : {}) }}>
+            <LampIcon shape={rec.active ? 'dot' : 'ring'} color={rec.active ? t.alarm : t.comment} />
+            {rec.active ? (
+              fit >= 3 ? 'REC' : <>REC <span style={{ fontFamily: FONTS.mono, fontWeight: 700, letterSpacing: '-0.02em' }}>{mmss(elapsed)}</span></>
+            ) : 'REC off'}
+          </span>
         </button>
         {fit < 5 && <span
           data-testid="status-stall"
           style={{
-            fontSize: 12.5, fontWeight: st.hot ? 800 : 600, whiteSpace: 'nowrap',
-            ...(st.hot ? { background: t.alarm, color: t.onAlarm, padding: '3px 6px' } : {}),
+            ...pill(t, touch, st.hot ? t.alarm : undefined), flexShrink: 0,
+            color: st.hot ? t.onAlarm : t.fg, fontWeight: st.hot ? 800 : 600,
           }}
         >
           {st.text}
@@ -220,7 +241,7 @@ export function TopBar() {
         {unsent > 0 && (
           <button type="button" title={`${unsent} drive${unsent === 1 ? '' : 's'} not sent to Google Drive yet`} style={chipBtn} data-testid="status-unsent"
             onClick={() => useSession.getState().openSetup('files')}>
-            <ChipBody c={{ text: `${unsent} to send`, color: t.warn, shape: 'square' }} t={t} />
+            <ChipBody c={{ text: `${unsent} to send`, color: t.warn, shape: 'square' }} t={t} touch={touch} />
           </button>
         )}
         {fit < 4 && !(cyd.state === 'off' && isNativeApp()) && (     /* the radio app needs no CYD: no "CYD off" there */
@@ -230,23 +251,24 @@ export function TopBar() {
               if (go && cyd.state !== 'ok' && cyd.state !== 'connecting') void go().then((ok) => { if (!ok) setScreen('setup'); });
               else setScreen('setup');
             }} style={chipBtn} data-testid="status-cyd">
-            <ChipBody c={c} t={t} />
+            <ChipBody c={c} t={t} touch={touch} />
           </button>
         )}
       </div>
-      <ThemeButton t={t} narrow={narrow} />
+      <ThemeButton t={t} narrow={narrow} hit={ch.hit} />
       <button
         type="button"
         title={`Mark this moment (Space) · ${marks} mark${marks === 1 ? '' : 's'}`}
         onClick={() => useSession.getState().mark()}
         style={{
-          display: 'flex', alignItems: 'center', gap: 6, border: 0, borderLeft: `2px solid ${t.rule}`,
-          background: t.accent, color: t.onAccent, padding: narrow ? '0 8px' : '0 12px', cursor: 'pointer', fontSize: 13, fontWeight: 800,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, border: 0, flexShrink: 0, fontFamily: FONTS.sans,
+          background: t.accent, color: t.onAccent, padding: touch ? '0 18px' : narrow ? '0 8px' : '0 12px', minWidth: touch ? (narrow ? 96 : 128) : undefined,
+          cursor: 'pointer', fontSize: touch ? 17 : TYPE.label, fontWeight: 800, letterSpacing: '0.04em', touchAction: 'manipulation',
         }}
       >
         MARK
         {/* no key on a touch screen, nor room for one on the head unit's narrow bar */}
-        {!narrow && !touch && <span style={{ fontFamily: FONTS.mono, fontSize: 11, fontWeight: 700, border: `1.5px solid ${t.onAccent}`, padding: '0 4px' }}>Space</span>}
+        {!narrow && !touch && <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, border: `1.5px solid ${t.onAccent}`, padding: '0 4px' }}>Space</span>}
       </button>
     </header>
   );

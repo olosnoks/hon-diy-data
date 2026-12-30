@@ -1,8 +1,10 @@
 /**
- * The big drive tile (tiles.py DRIVE metrics): label and units in a 40 px
- * header with the verified mark, a huge right-aligned value, a gauge with
- * the session min / max ticks, the last 60 s, and min / max in the footer.
- * Same alarm language as F1: warn = yellow band + triangle, alarm = red +
+ * The big drive tile (tiles.py DRIVE metrics), in the Map view's look: a
+ * panel with an accent rail and a cut corner, label and units in a 40 px
+ * header with the verified mark, a huge right-aligned value, a thick meter
+ * with the session min / max ticks (the rpm tile's meter takes the tach's
+ * colour), the last 60 s, and min / max in the footer.
+ * Same alarm language as F1: warn = yellow fill + triangle, alarm = red +
  * octagon, stale = hatched "---".
  */
 import { memo } from 'react';
@@ -12,6 +14,11 @@ import { formatBound, formatValue, isFlag, isVerified, unitsOf } from '../shell/
 import { COMPACT_BELOW, useStageSize } from '../shell/Stage';
 import { useTheme } from '../shell/useTheme';
 import { hatch, LevelIcon, Sparkline, VerifiedMark } from '../live/marks';
+import { Meter, TYPE, levelColours, panelStyle } from '../kit';
+import { tachColour } from './tachcolour';
+
+/** The cut corner's size, and the meter's height. */
+const CUT = 18, METER_H = 14;
 
 /** Font size that fits `text` in a big tile (tiles.py _fit_value steps). */
 export function bigValuePx(text: string, base = 104): number {
@@ -35,9 +42,13 @@ export const BigTile = memo(function BigTile({ name }: { name: string }) {
   const unit = st && !flag ? unitsOf(st.spec, units) : '';
   const alarm = level === 2;
   const warn = level === 1;
-  const ink = alarm ? t.onAlarm : t.fg;
+  const c = levelColours(t, level);
+  const ink = c.ink;
   const span = st ? st.spec.max - st.spec.min || 1 : 1;
   const frac = (v: number | null) => (v === null || !st ? -1 : Math.min(1, Math.max(0, (v - st.spec.min) / span)));
+  // a trim's bar grows from its zero, as on the Map view's chips
+  const zero = st && st.spec.min < 0 && st.spec.max > 0 && /ft$|trim/.test(name) ? -st.spec.min / span : 0;
+  const meterColour = name === 'rpm' && !stale ? tachColour(st!.value!, t) : undefined;
 
   return (
     <div
@@ -45,44 +56,44 @@ export const BigTile = memo(function BigTile({ name }: { name: string }) {
       data-level={level}
       data-stale={stale || undefined}
       style={{
-        minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', color: ink,
-        border: `2px solid ${alarm ? t.alarm : t.rule}`, boxShadow: warn ? `inset 0 0 0 3px ${t.warn}` : undefined,
-        background: alarm ? t.alarm : stale ? hatch(t.panel, t.sunk) : t.panel,
+        ...panelStyle(t, { level, cut: CUT }),
+        display: 'flex', flexDirection: 'column', overflow: 'hidden',
+        ...(level === 0 && stale ? { background: hatch(t.panel, t.sunk) } : {}),
       }}
     >
       <div style={{
-        height: 40, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px 0 12px',
-        ...(warn ? { background: t.warn, color: t.onWarn } : {}),
+        height: 40, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px 0 10px',
+        borderBottom: `1px solid ${level ? 'rgba(0,0,0,0.25)' : t.line}`,
       }}>
-        {level > 0 && <LevelIcon level={level as 1 | 2} size={24} color={alarm ? t.onAlarm : t.onWarn} blink={alarm && unacked} />}
-        <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: '0.04em', flexGrow: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        {level > 0 && <LevelIcon level={level as 1 | 2} size={24} color={ink} blink={alarm && unacked} />}
+        <span style={{ fontSize: 20, fontWeight: 800, letterSpacing: '0.07em', flexGrow: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {(st?.spec.label ?? name).toUpperCase()}
         </span>
-        {unit && <span style={{ fontSize: 22, fontWeight: 700 }}>{unit}</span>}
+        {unit && <span style={{ fontSize: 20, fontWeight: 700, color: c.ink2, whiteSpace: 'nowrap' }}>{unit}</span>}
         <VerifiedMark verified={st ? isVerified(st.spec) : false} size={18} okColor={t.ok} unvColor={t.unverified}
           ink={alarm ? t.onAlarm : warn ? t.onWarn : undefined} />
       </div>
       <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '0 14px', overflow: 'hidden' }}>
-        <span data-testid={`bigvalue-${name}`} style={{ fontFamily: FONTS.mono, display: 'block', fontSize: bigValuePx(text, compact ? 84 : 104), fontWeight: 700, lineHeight: compact ? 0.9 : 1, letterSpacing: '-0.03em', whiteSpace: 'nowrap' }}>
+        <span data-testid={`bigvalue-${name}`} style={{ fontFamily: FONTS.mono, display: 'block', fontSize: bigValuePx(text, compact ? 84 : 104), fontWeight: 800, lineHeight: compact ? 0.9 : 1, letterSpacing: '-0.04em', whiteSpace: 'nowrap' }}>
           {text}
         </span>
       </div>
       {!flag && (
-        <div style={{ position: 'relative', height: 22, margin: '6px 14px 10px', background: alarm ? t.alarm : t.sunk, border: `2px solid ${alarm ? ink : t.rule}`, flexShrink: 0 }}>
-          {!stale && <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${frac(st!.value) * 100}%`, background: ink }} />}
+        <div style={{ position: 'relative', margin: '6px 14px 10px', flexShrink: 0 }}>
+          <Meter t={t} frac={stale ? null : frac(st!.value)} zero={zero} level={level} stale={stale} height={METER_H} color={meterColour} />
           {st && !stale && [st.min, st.max].map((v, i) => frac(v) >= 0 && (
-            <div key={i} style={{ position: 'absolute', left: `calc(${frac(v) * 100}% - 1.5px)`, top: -7, bottom: -7, width: 3, background: alarm ? ink : t.accent }} />
+            <div key={i} aria-hidden style={{ position: 'absolute', left: `calc(${frac(v) * 100}% - 1.5px)`, top: -5, bottom: -5, width: 3, background: ink }} />
           ))}
         </div>
       )}
       <div style={{ height: 44, padding: '0 2px', flexShrink: 0 }}>
         {!stale && <Sparkline history={history} height={44} width={300} color={ink} flag={flag} />}
       </div>
-      <div style={{ height: 30, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 12px', fontFamily: FONTS.mono, fontSize: 18, fontWeight: 700 }}>
+      <div style={{ height: 30, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: `0 ${CUT + 6}px 0 10px`, fontFamily: FONTS.mono, fontSize: 18, fontWeight: 700, color: c.ink2 }}>
         {!st ? <span>not in address map</span> : flag ? <span>{text}</span> : (
           <>
             <span>▼ {formatBound(st.min, st.spec, units, 1)}</span>
-            <span style={{ fontSize: 14 }}>{st.spec && 'source' in st.spec && st.spec.source === 'BB' ? 'BLACK BOX' : ''}</span>
+            <span style={{ fontSize: TYPE.label }}>{st.spec && 'source' in st.spec && st.spec.source === 'BB' ? 'BLACK BOX' : ''}</span>
             <span>▲ {formatBound(st.max, st.spec, units, 1)}</span>
           </>
         )}

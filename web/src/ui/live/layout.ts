@@ -294,9 +294,11 @@ export function groupWeight(group: GroupDef, tiles: number): number {
   return Math.max(1, tiles) / 3 + (group.idleBar ? 0.8 : 0) + 0.4;
 }
 
-/** A tile's size at scale 1, in design pixels (label, value, sparkline, note). */
-export const TILE_BASE = { w: 132, h: 86 };
-export const TILE_BASE_COMPACT = { w: 120, h: 62 };
+/** A tile's size at scale 1, in design pixels (label, value, range bar, sparkline, note; small text never under 12 px).
+ *  The heights are what Tile.tsx draws: h x MIN_SCALE still holds the tile's tight metrics, so a group at the
+ *  smallest scale does not scroll. */
+export const TILE_BASE = { w: 132, h: 96 };
+export const TILE_BASE_COMPACT = { w: 120, h: 70 };
 export const MAX_SCALE = 2.4;
 /** A crowded group draws its tiles this much smaller before it starts to scroll. */
 export const MIN_SCALE = 0.72;

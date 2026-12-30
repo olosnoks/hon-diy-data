@@ -1,19 +1,23 @@
 /**
- * F5 Power: a dyno from a logged pull (design canvas "3 · F5 Power").
+ * F5 Power: a dyno from a logged pull (design canvas "3 · F5 Power"), in the
+ * shared look of the Map view (ui/kit).
  *
- * Left, the pulls found automatically (one gear, throttle held, rpm rising)
- * with their quality; middle, the curve (torque and hp vs rpm with the band,
- * the dashed D16Y8 reference, the VTEC zone and the highest rpm logged), the
- * pull trace, or time in cell (the old Map 3D, flat); right, the result, the
- * inputs (editable), compare, baseline, CSV. Numbers are "measured +
- * modelled": the acceleration is measured, mass, losses, road load and grade
- * are assumptions.
+ * Left, a panel with the pulls found automatically (one gear, throttle held,
+ * rpm rising) and their quality; middle, the curve (torque and hp vs rpm with
+ * the band, the dashed D16Y8 reference, the VTEC zone and the highest rpm
+ * logged), the pull trace, or time in cell (the old Map 3D, flat); right, the
+ * result (peak torque and power as big figures, each with a bar against the
+ * published D16Y8 figure), the inputs in a panel that can be closed (open
+ * with a mouse, closed on touch), then compare, baseline, CSV. Numbers are
+ * "measured + modelled": the acceleration is measured, mass, losses, road
+ * load and grade are assumptions.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { LoadedDrive } from '../../core/types';
 import { useTheme } from '../shell/useTheme';
 import { FONTS, type Theme } from '../theme';
 import { useSession } from '../../core/session';
+import { Btn, btnStyle, Meter, panelStyle, rowStyle, Seg, Stat, TYPE, useChrome } from '../kit';
 import { saveText, type SaveFn } from '../gps/save';
 import {
   analyseDrive, computeResult, curveCsv, DEFAULT_INPUTS, loadBaseline, ordinal, pullDetail, QUALITY_LABEL, REFERENCE_D16Y8,
@@ -24,7 +28,7 @@ import CellView from './CellMap';
 import { curveData, curveOptions, traceData, traceOptions, type Overlay } from './charts';
 import { UPlotChart } from './UPlotChart';
 import { useDrive } from './useDrive';
-import { Button, DriveSelect, Empty, H2, inputStyle, ResultCard, Row, Section, Swatch, Tabs } from './widgets';
+import { DriveSelect, Empty, H2, inputStyle, Swatch } from './widgets';
 
 type Tab = 'curve' | 'trace' | 'cells';
 const INPUTS_KEY = 'hondalog.power.inputs';
@@ -68,12 +72,18 @@ function parseDraft(d: Draft): PowerInputs | null {
   return v;
 }
 
-function NumField({ t, label, value, onChange, unit, width = 70, placeholder }: {
-  t: Theme; label: string; value: string; onChange(v: string): void; unit?: string; width?: number; placeholder?: string;
+/** An input of the inputs panel: as high as a finger needs, a little wider on touch. */
+function fieldStyle(t: Theme, hit: number, width: number): CSSProperties {
+  const touch = hit >= 48;
+  return { ...inputStyle(t, touch ? Math.round(width * 1.3) : width), minHeight: hit, fontSize: touch ? TYPE.body : TYPE.label };
+}
+
+function NumField({ t, hit, label, value, onChange, unit, width = 70, placeholder }: {
+  t: Theme; hit: number; label: string; value: string; onChange(v: string): void; unit?: string; width?: number; placeholder?: string;
 }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-      <input aria-label={label} inputMode="decimal" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} style={inputStyle(t, width)} />
+      <input aria-label={label} inputMode="decimal" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} style={fieldStyle(t, hit, width)} />
       {unit && <span>{unit}</span>}
     </span>
   );
@@ -99,6 +109,10 @@ export function PowerView({ t, drive, focus, header, save = saveText }: PowerVie
   const [baseline, setBaseline] = useState<Baseline | null>(loadBaseline);
   const [showBaseline, setShowBaseline] = useState(false);
   const [note, setNote] = useState('');
+  const ch = useChrome();
+  // the inputs panel: open with a mouse, closed on touch, until the button is used
+  const [inputsChoice, setInputsChoice] = useState<boolean | null>(null);
+  const inputsOpen = inputsChoice ?? !ch.touch;
 
   const analysis = useMemo(() => analyseDrive(drive), [drive]);
   const pulls = useMemo(() => analysis?.pulls ?? [], [analysis]);
@@ -183,52 +197,54 @@ export function PowerView({ t, drive, focus, header, save = saveText }: PowerVie
     setNote(`Saved ${name}.csv on this device.`);
   };
 
-  const results = result && item ? [
-    { label: 'Peak torque', value: `${Math.round(result.peakNm)} N·m`, note: `at ${thousands(result.peakNmRpm)} rpm` },
-    { label: 'Power', value: `${Math.round(result.peakHp)} hp`, note: `at ${thousands(result.peakHpRpm)}${result.peakHpAtEnd ? ' (end of pull)' : ' rpm'}` },
-    { label: 'vs D16Y8', value: `≈ ${Math.round(result.vsRefPct)} %`, note: item.pull.rpm1 < 5000 ? 'below 5,000 rpm' : 'over the pull' },
-    { label: 'Uncertainty', value: `± ${Math.round(result.uncertaintyPct)} %`, note: result.gradeKnown ? 'grade given' : 'grade unknown' },
-  ] : [];
+  const small = ch.touch ? TYPE.label : TYPE.tiny;
+  const text = ch.touch ? TYPE.body : TYPE.label;
+  const head: CSSProperties = { fontSize: TYPE.label, letterSpacing: '0.07em' };
+  const card = (cut: number | false = false): CSSProperties => ({ ...panelStyle(t, { cut }), display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 12px 10px', flexShrink: 0 });
+  /** One line of the inputs panel: its name on the left, the field or the figure on the right. */
+  const line = (label: string, children: ReactNode, color?: string) => (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minHeight: ch.touch ? ch.hit : 28, fontSize: text }}>
+      <span style={{ fontWeight: 600 }}>{label}</span>
+      <span style={{ fontFamily: FONTS.mono, fontWeight: 700, color }}>{children}</span>
+    </div>
+  );
 
   return (
-    <div style={{ height: '100%', minHeight: 0, display: 'flex', background: t.bg, color: t.fg, fontFamily: FONTS.sans }}>
-      <aside aria-label="Pulls found" style={{ width: 'clamp(210px, 21%, 290px)', flexShrink: 0, borderRight: `2px solid ${t.rule}`, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        <Section t={t}>
+    <div style={{ height: '100%', minHeight: 0, display: 'flex', gap: ch.gap, padding: ch.pad, boxSizing: 'border-box', background: t.bg, color: t.fg, fontFamily: FONTS.sans }}>
+      <aside aria-label="Pulls found" style={{ ...panelStyle(t, { cut: false }), width: 'clamp(210px, 21%, 290px)', flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div style={{ padding: '8px 12px', borderBottom: `1px solid ${t.line}`, display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
           {header}
-          <H2>PULLS FOUND</H2>
-          <div style={{ fontSize: 12, color: t.fg2, lineHeight: 1.4 }}>Found automatically: throttle at 50 % or more for 1.5 s in one gear, rpm rising. Full throttle = 80 % or more for 1 s of it; the rest are part-throttle pulls.</div>
-        </Section>
+          <H2 style={head}>PULLS FOUND</H2>
+          <div style={{ fontSize: TYPE.tiny, color: t.fg2, lineHeight: 1.4 }}>Found automatically: throttle at 50 % or more for 1.5 s in one gear, rpm rising. Full throttle = 80 % or more for 1 s of it; the rest are part-throttle pulls.</div>
+        </div>
         <div role="listbox" aria-label="Pulls" style={{ overflowY: 'auto', minHeight: 0 }}>
           {pulls.map((p) => {
             const on = p.id === selected, cmp = p.id === compare;
             return (
               <div key={p.id} role="option" aria-selected={on} tabIndex={0} onClick={() => pick(p)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(p); } }}
-                style={{
-                  padding: '9px 12px', borderBottom: `1px solid ${t.line}`, display: 'flex', flexDirection: 'column', gap: 2, cursor: 'pointer',
-                  background: on ? t.sunk : 'transparent', borderLeft: `5px solid ${on ? t.accent : cmp ? t.series[2] : 'transparent'}`,
-                }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                  <span style={{ fontFamily: FONTS.mono, fontSize: 13, fontWeight: 700 }}>{wallClock(drive, p.pull.t0)}</span>
-                  <span style={{ fontSize: 11.5, fontWeight: 800, color: qualityColour(t, p.quality) }}>{QUALITY_LABEL[p.quality]}</span>
+                style={{ ...rowStyle(t, { hit: ch.hit, selected: on, ...(cmp && !on ? { colour: t.series[2] } : {}) }), flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: 2, padding: '8px 12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                  <span style={{ fontFamily: FONTS.mono, fontSize: ch.touch ? TYPE.title : TYPE.body, fontWeight: 800, letterSpacing: '-0.02em' }}>{wallClock(drive, p.pull.t0)}</span>
+                  <span style={{ fontSize: small, fontWeight: 800, color: qualityColour(t, p.quality), textAlign: 'right' }}>{QUALITY_LABEL[p.quality]}</span>
                 </div>
-                <div style={{ fontSize: 12.5, fontWeight: 600 }}>{ordinal(p.pull.gear)} · {thousands(p.pull.rpm0)}–{thousands(p.pull.rpm1)} rpm{cmp ? ' · compared' : ''}</div>
-                <div style={{ fontSize: 12, color: t.fg2 }}>{pullDetail(p)}</div>
+                <div style={{ fontSize: text, fontWeight: 700 }}>{ordinal(p.pull.gear)} · {thousands(p.pull.rpm0)}–{thousands(p.pull.rpm1)} rpm{cmp ? ' · compared' : ''}</div>
+                <div style={{ fontSize: small, fontWeight: 600, color: t.fg2 }}>{pullDetail(p)}</div>
               </div>
             );
           })}
-          {!pulls.length && <div style={{ padding: '10px 12px', fontSize: 12.5, color: t.fg2 }}>{drive ? 'No pulls in this drive.' : 'No drive open.'}</div>}
+          {!pulls.length && <div style={{ padding: '10px 12px', fontSize: text, color: t.fg2 }}>{drive ? 'No pulls in this drive.' : 'No drive open.'}</div>}
         </div>
         <div style={{ flexGrow: 1 }} />
-        {picking && <div style={{ padding: '8px 12px', background: t.accent, color: t.onAccent, fontSize: 12.5, fontWeight: 700 }}>Pick the pull to compare with.</div>}
-        <div style={{ padding: '10px 12px', borderTop: `1px solid ${t.rule}`, fontSize: 12, lineHeight: 1.4, background: t.sunk }}>
+        {picking && <div style={{ padding: '8px 12px', background: t.accent, color: t.onAccent, fontSize: text, fontWeight: 800, flexShrink: 0 }}>Pick the pull to compare with.</div>}
+        <div style={{ padding: '8px 12px', borderTop: `1px solid ${t.line}`, fontSize: TYPE.tiny, lineHeight: 1.4, background: t.sunk, flexShrink: 0 }}>
           For a full curve: 3rd gear, 2,000 → 6,500 rpm, then the same road the other way.
         </div>
       </aside>
 
-      <section aria-label="Power curve" style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', padding: '10px 14px', gap: 8 }}>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Tabs t={t} label="View" value={tab} onChange={setTab} items={[['curve', 'Curve'], ['trace', 'Pull trace'], ['cells', 'Time in cell']]} />
+      <section aria-label="Power curve" style={{ flex: '1 1 0', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: ch.gap }}>
+        <div style={{ display: 'flex', gap: '4px 12px', alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
+          <Seg t={t} tabs label="View" value={tab} onChange={setTab} items={[['curve', 'Curve'], ['trace', 'Pull trace'], ['cells', 'Time in cell']]} />
           <div style={{ flexGrow: 1 }} />
           {tab === 'curve' && <>
             <Swatch color={t.series[0]} label="torque" />
@@ -237,7 +253,7 @@ export function PowerView({ t, drive, focus, header, save = saveText }: PowerVie
             {overlays.map((o) => <Swatch key={o.label} color={o.colour} label={o.label} />)}
           </>}
         </div>
-        <figure style={{ margin: 0, flexGrow: 1, minHeight: 0, border: tab === 'cells' ? undefined : `1px solid ${t.rule}`, position: 'relative' }}>
+        <figure style={{ margin: 0, flexGrow: 1, minHeight: 0, minWidth: 0, position: 'relative', boxSizing: 'border-box', ...(tab === 'cells' ? {} : { background: t.panel, border: `1px solid ${t.line}` }) }}>
           {tab === 'curve' && (result
             ? <UPlotChart label={`Torque and horsepower against rpm for the ${title}, with the published D16Y8 curve`} options={options} data={data} />
             : <Empty t={t} title={drive ? 'No curve yet' : 'No drive open'}>{drive
@@ -248,45 +264,62 @@ export function PowerView({ t, drive, focus, header, save = saveText }: PowerVie
             : <Empty t={t} title="No pull selected" />)}
           {tab === 'cells' && <CellView t={t} cells={cells} title={drive?.info.name ?? 'drive'} />}
         </figure>
-        {tab === 'curve' && <div style={{ fontSize: 11.5, color: t.fg2 }}>Measured + modelled. Reference: {REFERENCE_D16Y8.ratedHp} hp @ {thousands(REFERENCE_D16Y8.ratedHpRpm)}, {REFERENCE_D16Y8.ratedNm} N·m @ {thousands(REFERENCE_D16Y8.ratedNmRpm)}; the shape between is approximate. Band = grade, mass, drivetrain and tyre uncertainty.</div>}
+        {tab === 'curve' && <div style={{ fontSize: TYPE.tiny, color: t.fg2, flexShrink: 0 }}>Measured + modelled. Reference: {REFERENCE_D16Y8.ratedHp} hp @ {thousands(REFERENCE_D16Y8.ratedHpRpm)}, {REFERENCE_D16Y8.ratedNm} N·m @ {thousands(REFERENCE_D16Y8.ratedNmRpm)}; the shape between is approximate. Band = grade, mass, drivetrain and tyre uncertainty.</div>}
       </section>
 
-      <aside aria-label="Result" style={{ width: 'clamp(230px, 22%, 300px)', flexShrink: 0, borderLeft: `2px solid ${t.rule}`, display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
-        <Section t={t}>
-          <H2 style={{ marginBottom: 2 }}>RESULT{title ? ` · ${title.toUpperCase()}` : ''}</H2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-            {results.map((r) => <ResultCard key={r.label} t={t} {...r} />)}
-            {!results.length && <div style={{ gridColumn: '1 / 3', fontSize: 12.5, color: t.fg2 }}>Pick a pull.</div>}
+      <aside aria-label="Result" style={{ width: 'clamp(230px, 22%, 300px)', flexShrink: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: ch.gap, overflowY: 'auto' }}>
+        <div style={{ ...card(14), gap: 8 }}>
+          <H2 style={head}>RESULT{title ? ` · ${title.toUpperCase()}` : ''}</H2>
+          {result && item ? <>
+            <div>
+              <Stat t={t} size={TYPE.big} label="Peak torque" value={`${Math.round(result.peakNm)}`} unit="N·m" note={`at ${thousands(result.peakNmRpm)} rpm`} />
+              <Meter t={t} frac={result.peakNm / REFERENCE_D16Y8.ratedNm} color={t.series[0]} />
+            </div>
+            <div>
+              <Stat t={t} size={TYPE.big} label="Power" value={`${Math.round(result.peakHp)}`} unit="hp" note={`at ${thousands(result.peakHpRpm)}${result.peakHpAtEnd ? ' (end of pull)' : ' rpm'}`} />
+              <Meter t={t} frac={result.peakHp / REFERENCE_D16Y8.ratedHp} color={t.series[1]} />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, paddingTop: 6, borderTop: `1px solid ${t.line}` }}>
+              <Stat t={t} size={21} label="vs D16Y8" value={`≈ ${Math.round(result.vsRefPct)} %`} note={item.pull.rpm1 < 5000 ? 'below 5,000 rpm' : 'over the pull'} />
+              <Stat t={t} size={21} label="Uncertainty" value={`± ${Math.round(result.uncertaintyPct)} %`} note={result.gradeKnown ? 'grade given' : 'grade unknown'} />
+            </div>
+          </> : <div style={{ fontSize: text, color: t.fg2 }}>Pick a pull.</div>}
+        </div>
+
+        <div style={{ ...card(), paddingTop: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <H2 style={head}>INPUTS</H2>
+            {!inputsOpen && <span style={{ flex: '1 1 0', minWidth: 0, fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, color: t.fg2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{draft.massKg} kg · {inputs.tyre}</span>}
+            <button type="button" data-testid="power-inputs-toggle" aria-expanded={inputsOpen} aria-controls="power-inputs" onClick={() => setInputsChoice(!inputsOpen)}
+              style={{ ...btnStyle(t, { hit: ch.hit }), marginLeft: 'auto', flexShrink: 0 }}>{inputsOpen ? 'Hide ▴' : 'Show ▾'}</button>
           </div>
-        </Section>
-        <Section t={t}>
-          <H2>INPUTS</H2>
-          <Row label="Car + driver"><NumField t={t} label="Car + driver, kg" value={draft.massKg} onChange={(v) => commit('massKg', v)} unit="kg" /></Row>
-          <Row label="Tyre"><input aria-label="Tyre size" value={draft.tyre} onChange={(e) => commit('tyre', e.target.value)} style={inputStyle(t, 108)} /></Row>
-          <Row label="Gear (rpm ÷ speed)" color={item ? t.ok : t.fg2}>{item ? `${ordinal(item.pull.gear)} ✓` : '---'}</Row>
-          <Row label="Road grade" color={inputs.gradePct == null ? t.alarm : t.fg}>
-            <NumField t={t} label="Road grade, % (empty = unknown)" value={draft.gradePct} placeholder="unknown" onChange={(v) => commit('gradePct', v)} unit="%" />
-          </Row>
-          <Row label="Intake air">{result?.iat != null ? `${Math.round(result.iat)} °C` : '---'}</Row>
-          <Row label="Baro">{result?.baro != null ? `${result.baro.toFixed(1)} kPa` : '---'}</Row>
-          <Row label="Drivetrain loss"><NumField t={t} label="Drivetrain loss, %" value={draft.drivetrainLossPct} onChange={(v) => commit('drivetrainLossPct', v)} unit="%" /></Row>
-          <Row label="Road load"><span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-            <NumField t={t} label="Road load, rolling N" value={draft.rollN} onChange={(v) => commit('rollN', v)} width={52} />
-            <span>+</span>
-            <NumField t={t} label="Road load, aero N per (m/s)²" value={draft.aeroK} onChange={(v) => commit('aeroK', v)} width={52} />
-            <span>v²</span>
-          </span></Row>
-          <div style={{ fontSize: 11, color: t.fg2 }}>Tyre radius {((tyreRadius(inputs.tyre) ?? 0) * 1000).toFixed(0)} mm. Road load in N, v in m/s.</div>
-        </Section>
-        <Section t={t} last>
-          <Button t={t} primary={!compare} pressed={picking} onClick={onCompare} disabled={!result}>{compare ? 'Stop comparing' : picking ? 'Pick a pull on the left…' : 'Compare with another pull'}</Button>
-          <Button t={t} onClick={onBaseline} disabled={!result}>Save as baseline</Button>
-          {baseline && <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12.5, fontWeight: 600 }}>
-            <input type="checkbox" checked={showBaseline} onChange={(e) => setShowBaseline(e.target.checked)} /> Show baseline ({baseline.label})
+          {inputsOpen && <div id="power-inputs" style={{ display: 'flex', flexDirection: 'column', gap: ch.touch ? 2 : 4 }}>
+            {line('Car + driver', <NumField t={t} hit={ch.hit} label="Car + driver, kg" value={draft.massKg} onChange={(v) => commit('massKg', v)} unit="kg" />)}
+            {line('Tyre', <input aria-label="Tyre size" value={draft.tyre} onChange={(e) => commit('tyre', e.target.value)} style={fieldStyle(t, ch.hit, 108)} />)}
+            {line('Gear (rpm ÷ speed)', item ? `${ordinal(item.pull.gear)} ✓` : '---', item ? t.ok : t.fg2)}
+            {line('Road grade', <NumField t={t} hit={ch.hit} label="Road grade, % (empty = unknown)" value={draft.gradePct} placeholder="unknown" onChange={(v) => commit('gradePct', v)} unit="%" />, inputs.gradePct == null ? t.alarm : t.fg)}
+            {line('Intake air', result?.iat != null ? `${Math.round(result.iat)} °C` : '---')}
+            {line('Baro', result?.baro != null ? `${result.baro.toFixed(1)} kPa` : '---')}
+            {line('Drivetrain loss', <NumField t={t} hit={ch.hit} label="Drivetrain loss, %" value={draft.drivetrainLossPct} onChange={(v) => commit('drivetrainLossPct', v)} unit="%" />)}
+            {line('Road load', <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <NumField t={t} hit={ch.hit} label="Road load, rolling N" value={draft.rollN} onChange={(v) => commit('rollN', v)} width={52} />
+              <span>+</span>
+              <NumField t={t} hit={ch.hit} label="Road load, aero N per (m/s)²" value={draft.aeroK} onChange={(v) => commit('aeroK', v)} width={52} />
+              <span>v²</span>
+            </span>)}
+            <div style={{ fontSize: TYPE.tiny, color: t.fg2 }}>Tyre radius {((tyreRadius(inputs.tyre) ?? 0) * 1000).toFixed(0)} mm. Road load in N, v in m/s.</div>
+          </div>}
+        </div>
+
+        <div style={{ ...card(), gap: ch.touch ? 8 : 6, paddingTop: 10 }}>
+          <Btn t={t} primary={!compare} pressed={picking} onClick={onCompare} disabled={!result} style={{ whiteSpace: 'normal', padding: '4px 10px' }}>{compare ? 'Stop comparing' : picking ? 'Pick a pull on the left…' : 'Compare with another pull'}</Btn>
+          <Btn t={t} onClick={onBaseline} disabled={!result}>Save as baseline</Btn>
+          {baseline && <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: ch.hit, fontSize: text, fontWeight: 600, cursor: 'pointer' }}>
+            <input type="checkbox" checked={showBaseline} onChange={(e) => setShowBaseline(e.target.checked)} style={{ width: ch.touch ? 26 : 16, height: ch.touch ? 26 : 16, margin: 0, flexShrink: 0, accentColor: t.accent }} /> Show baseline ({baseline.label})
           </label>}
-          <Button t={t} onClick={onCsv} disabled={!result}>Export CSV</Button>
-          <div role="status" style={{ fontSize: 12, color: t.fg2, minHeight: 16 }}>{note}</div>
-        </Section>
+          <Btn t={t} onClick={onCsv} disabled={!result}>Export CSV</Btn>
+          <div role="status" style={{ fontSize: small, color: t.fg2, minHeight: 16 }}>{note}</div>
+        </div>
       </aside>
     </div>
   );
@@ -300,9 +333,9 @@ export default function PowerScreen() {
   const header = (
     <div style={{ marginBottom: 6 }}>
       <DriveSelect t={t} drives={ds.drives} value={ds.name} onChange={ds.open} live={ds.live} recording={ds.recording} onLive={ds.follow} />
-      {ds.live && <div data-testid="power-live" style={{ fontSize: 11.5, color: t.ok, fontWeight: 700 }}>LIVE: pulls from this drive appear as you make them. Pick a drive to look at an old one.</div>}
-      {ds.loading && <div style={{ fontSize: 11.5, color: t.fg2 }}>Loading…</div>}
-      {ds.error && <div style={{ fontSize: 11.5, color: t.alarm }}>{ds.error}</div>}
+      {ds.live && <div data-testid="power-live" style={{ fontSize: TYPE.label, color: t.ok, fontWeight: 700 }}>LIVE: pulls from this drive appear as you make them. Pick a drive to look at an old one.</div>}
+      {ds.loading && <div style={{ fontSize: TYPE.label, color: t.fg2 }}>Loading…</div>}
+      {ds.error && <div style={{ fontSize: TYPE.label, color: t.alarm }}>{ds.error}</div>}
     </div>
   );
   return <PowerView t={t} drive={ds.drive} focus={focus && focus.drive === ds.name ? focus : null} header={header} />;

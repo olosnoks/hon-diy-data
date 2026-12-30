@@ -16,8 +16,14 @@
  *               rpm − idle target
  *   sensors     every channel at the cursor, grouped like F1 Live
  * O opens the drive picker.
+ *
+ * The look is the shared one (ui/kit): the transport is a band with buttons a
+ * finger can hit, the map, the g-g, this pull, the lanes and the sensor list
+ * are panels with an accent rail, the figures are mono. On a touch screen the
+ * scrubber gets a row of its own, full width, the drive's name moves up beside
+ * the clock, and the side columns are narrower so the lanes get the room.
  */
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { LoadedDrive } from '../../core/types';
 import { ALIGNMENTS, ALIGN_SHORT, ReplayModel } from '../../core/analysis/replay';
 import type { AlignHow } from '../../core/analysis/compare';
@@ -26,6 +32,7 @@ import { torqueToHp } from '../../core/analysis/power';
 import { COMPACT_BELOW, useStageSize } from '../shell/Stage';
 import { useTheme } from '../shell/useTheme';
 import { FONTS, type Theme } from '../theme';
+import { btnStyle, panelFill, panelStyle, Seg, TYPE, useChrome } from '../kit';
 import { pullAt, withDerived } from './calc';
 import { channelMeta, GROUPS, num, ordinal, valueText } from './channels';
 import { DrivePicker } from './DrivePicker';
@@ -67,6 +74,7 @@ export function openDrive(raw: LoadedDrive): Opened {
 
 export default function ReplayScreen() {
   const t = useTheme();
+  const ch = useChrome();
   const stage = useStageSize();
   const { source, version } = useDriveSource();
   const request = useSession((s) => s.replayRequest);
@@ -258,10 +266,12 @@ export default function ReplayScreen() {
   if (!opened || !model) {
     return (
       <div style={{ position: 'relative', flexGrow: 1, background: t.bg, color: t.fg, fontFamily: FONTS.sans, padding: 24, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start' }}>
-        <div style={{ fontSize: 15, fontWeight: 600, color: t.fg2 }}>{status}</div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" onClick={() => setPicker('open')} style={btnStyle(t, true)}>Open a drive (O)</button>
-          {!live && <button type="button" onClick={goLive} style={btnStyle(t)}>Live (L)</button>}
+        <div style={{ ...panelStyle(t), maxWidth: '100%', padding: '16px 28px 18px 18px', display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'flex-start' }}>
+          <div style={{ fontSize: TYPE.body, fontWeight: 600, color: t.fg2 }}>{status}</div>
+          <div style={{ display: 'flex', gap: ch.gap, flexWrap: 'wrap' }}>
+            <button type="button" onClick={() => setPicker('open')} style={btnStyle(t, { hit: ch.hit, primary: true })}>Open a drive (O)</button>
+            {!live && <button type="button" onClick={goLive} style={btnStyle(t, { hit: ch.hit })}>Live (L)</button>}
+          </div>
         </div>
         {pickerEl}
       </div>
@@ -289,119 +299,160 @@ export default function ReplayScreen() {
   const rpmNow = at('rpm'), torque = at('torque');
   // column widths in design pixels (vw / vh are window pixels, not the scaled stage's)
   const compact = stage.height < COMPACT_BELOW;
+  const touch = ch.touch, hit = ch.hit;
   const clampPx = (lo: number, v: number, hi: number) => Math.max(lo, Math.min(hi, v));
-  const leftW = clampPx(220, stage.width * 0.29, 400);
-  const asideW = clampPx(200, stage.width * 0.24, 330);
+  // on a touch screen the side columns give way to the lanes
+  const leftW = touch ? clampPx(220, stage.width * 0.25, 340) : clampPx(220, stage.width * 0.29, 400);
+  const asideW = touch ? clampPx(200, stage.width * 0.22, 300) : clampPx(200, stage.width * 0.24, 330);
   const bottomH = compact ? 132 : clampPx(140, stage.height * 0.26, 200);
+  const gap = compact ? 6 : ch.gap;
+  const small = touch ? TYPE.label : TYPE.tiny;       // labels and notes
+  const box = panelStyle(t, { cut: false });          // a region: fill, hairline, accent rail
+  const caps: CSSProperties = { fontSize: small, fontWeight: 800, letterSpacing: '0.07em' };
+  const btn = (o: { primary?: boolean; pressed?: boolean; disabled?: boolean } = {}): CSSProperties =>
+    ({ ...btnStyle(t, { hit, ...o }), flexShrink: 0, ...(touch ? { padding: '0 12px' } : {}) });
+
+  // ---- the pieces of the transport (a touch screen lays them out in two rows)
+  const scrubH = touch ? 40 : 30, mid = scrubH / 2, trackH = touch ? 6 : 4;
+  const playEl = (
+    <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}
+      style={{ ...btnStyle(t, { hit, primary: true }), width: hit + 12, padding: 0, flexShrink: 0, fontSize: touch ? 20 : 15 }}>
+      {playing ? '❚❚' : '▶'}
+    </button>
+  );
+  const speedEl = (
+    <div style={{ flexShrink: 0 }}>
+      <Seg t={t} label="Speed" items={SPEEDS.map((s): [string, string] => [String(s), `${s}×`])} value={String(speed)} onChange={(k) => setSpeed(Number(k))} />
+    </div>
+  );
+  const clockEl = (
+    <div style={{ marginLeft: 4, display: 'flex', flexDirection: 'column', lineHeight: 1.1, flexShrink: 0 }}>
+      <span data-testid="clock" style={{ fontFamily: FONTS.mono, fontSize: touch ? 22 : 16, fontWeight: 800, letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>{tB !== null ? 'A ' : ''}{clock(unix0 + tA, 1)}</span>
+      {tB !== null && <span data-testid="delta" style={{ fontFamily: FONTS.mono, fontSize: small, fontWeight: 700, color: t.accent, whiteSpace: 'nowrap' }}>A−B {signed(tA - tB, 2)} s</span>}
+    </div>
+  );
+  const scrubEl = (
+    <div data-testid="scrubber" role="slider" aria-label="Scrub" aria-valuemin={0} aria-valuemax={Math.round(s1 - s0)} aria-valuenow={Math.round(tA - s0)}
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={scrub}
+      style={{ flexGrow: 1, position: 'relative', height: scrubH, margin: touch ? 0 : '0 8px', cursor: 'pointer', minWidth: 80, touchAction: 'none' }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: mid - trackH / 2, height: trackH, background: t.line }} />
+      <div style={{ position: 'absolute', left: 0, width: `${frac(tA) * 100}%`, top: mid - trackH / 2, height: trackH, background: t.accent }} />
+      {events.map((e) => {
+        const h = (e.kind === 'near_stall' || e.kind === 'stall' ? 22 : 18) + (touch ? 6 : 0);
+        return <div key={e.id} data-tick={e.kind} title={`${clock(e.unix)} ${e.title}`}
+          style={{ position: 'absolute', left: `${frac(e.t - origin) * 100}%`, top: mid - h / 2, width: touch ? 5 : 4, height: h, background: tickColour(t, e) }} />;
+      })}
+      <div style={{ position: 'absolute', left: `${frac(tA) * 100}%`, top: 0, bottom: 0, width: touch ? 5 : 3, marginLeft: touch ? -2 : 0, background: t.livePoint }} />
+    </div>
+  );
+  const buttonsEl = (
+    <>
+      <button type="button" aria-label="Previous event" title="Previous event ([)" disabled={live} onClick={() => stepEvent(-1)} style={btn({ disabled: live })}>‹ Event</button>
+      <button type="button" aria-label="Next event" title="Next event (])" disabled={live} onClick={() => stepEvent(1)} style={btn({ disabled: live })}>Event ›</button>
+      <button type="button" aria-pressed={live} onClick={goLive} style={btn({ pressed: live })}>Live (L)</button>
+      <button type="button" onClick={() => setPicker('open')} style={btn()}>Open (O)</button>
+      <button type="button" disabled={live} onClick={() => (model.overlayName ? void setOverlay(null) : setPicker('compare'))} style={btn({ disabled: live })}>
+        {model.overlayName ? 'Remove compare' : 'Compare (C)'}
+      </button>
+    </>
+  );
+  const clip: CSSProperties = touch ? { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : { whiteSpace: 'nowrap' };
+  const nameEl = <span data-testid="drive-name" style={{ fontFamily: FONTS.mono, fontSize: touch ? TYPE.body : TYPE.label, color: t.fg, fontWeight: 700, ...clip }}>{drive.info.name}</span>;
+  const lengthEl = <span style={clip}>{live ? `last ${LIVE_WINDOW_S} s · O opens a drive` : length(drive.info.durationS)}</span>;
+  const second = (model.overlayName || note) ? (
+    <>
+      {model.overlayName && (
+        <>
+          <span style={{ width: 12, height: 12, background: t.rule, display: 'inline-block', flexShrink: 0 }} />
+          <span data-testid="overlay-note" style={{ minWidth: 0 }}>{model.overlayName} {signed(model.overlayOffset, 2)} s on {ALIGN_SHORT[model.align as AlignHow] ?? model.align}</span>
+          <select aria-label="Line the second drive up on" value={model.align} onChange={(e) => alignOverlay(e.target.value as AlignHow)}
+            style={{ height: hit, boxSizing: 'border-box', padding: '0 8px', background: t.sunk, color: t.fg, border: `2px solid ${t.rule}`, fontSize: touch ? TYPE.body : TYPE.label, fontWeight: 700, fontFamily: FONTS.sans }}>
+            {ALIGNMENTS.map(([k, label]) => <option key={k} value={k}>line up on {label}</option>)}
+          </select>
+          <button type="button" aria-label="Slide it 0.1 s earlier" onClick={() => act((m) => m.nudgeOverlay(-0.1))} style={btn()}>‹ 0.1 s</button>
+          <button type="button" aria-label="Slide it 0.1 s later" onClick={() => act((m) => m.nudgeOverlay(0.1))} style={btn()}>0.1 s ›</button>
+        </>
+      )}
+      {note && <span style={{ color: t.warn }}>{note}</span>}
+    </>
+  ) : null;
+  const infoRow: CSSProperties = { flexShrink: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: `3px ${ch.pad + 2}px`, fontSize: small, fontWeight: 600, color: t.fg2, minHeight: 22 };
+  const bandRow: CSSProperties = { display: 'flex', alignItems: 'center', gap: touch ? 10 : 8, padding: `6px ${ch.pad + 2}px` };
 
   return (
     <div style={{ position: 'relative', flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: t.bg, color: t.fg, fontFamily: FONTS.sans }}>
       {/* transport */}
-      <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '6px 10px', borderBottom: `1px solid ${t.line}` }}>
-        <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}
-          style={{ width: 40, height: 34, background: t.accent, color: t.onAccent, border: 0, fontSize: 15, fontWeight: 800, cursor: 'pointer' }}>
-          {playing ? '❚❚' : '▶'}
-        </button>
-        <div role="group" aria-label="Speed" style={{ display: 'flex', gap: 4 }}>
-          {SPEEDS.map((s) => (
-            <button key={s} type="button" aria-pressed={speed === s} onClick={() => setSpeed(s)}
-              style={{ fontSize: 12, fontWeight: 700, padding: '6px 9px', cursor: 'pointer', fontFamily: FONTS.sans,
-                background: speed === s ? t.accent : 'transparent', color: speed === s ? t.onAccent : t.fg, border: `1px solid ${speed === s ? t.accent : t.line}` }}>
-              {s}×
-            </button>
-          ))}
-        </div>
-        <div style={{ marginLeft: 6, display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
-          <span data-testid="clock" style={{ fontFamily: FONTS.mono, fontSize: 16, fontWeight: 700 }}>{tB !== null ? 'A ' : ''}{clock(unix0 + tA, 1)}</span>
-          {tB !== null && <span data-testid="delta" style={{ fontFamily: FONTS.mono, fontSize: 12, fontWeight: 700, color: t.accent }}>A−B {signed(tA - tB, 2)} s</span>}
-        </div>
-        <div data-testid="scrubber" role="slider" aria-label="Scrub" aria-valuemin={0} aria-valuemax={Math.round(s1 - s0)} aria-valuenow={Math.round(tA - s0)}
-          onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); scrub(e); }} onPointerMove={scrub}
-          style={{ flexGrow: 1, position: 'relative', height: 30, margin: '0 8px', cursor: 'pointer', minWidth: 80 }}>
-          <div style={{ position: 'absolute', left: 0, right: 0, top: 13, height: 4, background: t.line }} />
-          <div style={{ position: 'absolute', left: 0, width: `${frac(tA) * 100}%`, top: 13, height: 4, background: t.rule }} />
-          {events.map((e) => {
-            const h = e.kind === 'near_stall' || e.kind === 'stall' ? 22 : 18;
-            return <div key={e.id} data-tick={e.kind} title={`${clock(e.unix)} ${e.title}`}
-              style={{ position: 'absolute', left: `${frac(e.t - origin) * 100}%`, top: 15 - h / 2, width: 4, height: h, background: tickColour(t, e) }} />;
-          })}
-          <div style={{ position: 'absolute', left: `${frac(tA) * 100}%`, top: 0, bottom: 0, width: 3, background: t.livePoint }} />
-        </div>
-        {!compact && <span style={{ fontSize: 12, fontWeight: 600, color: t.fg2, whiteSpace: 'nowrap' }}>◀ ▶ step 0.1 s</span>}
-        <button type="button" aria-label="Previous event" title="Previous event ([)" disabled={live} onClick={() => stepEvent(-1)} style={btnStyle(t)}>‹ Event</button>
-        <button type="button" aria-label="Next event" title="Next event (])" disabled={live} onClick={() => stepEvent(1)} style={btnStyle(t)}>Event ›</button>
-        <button type="button" aria-pressed={live} onClick={goLive} style={btnStyle(t, live)}>Live (L)</button>
-        <button type="button" onClick={() => setPicker('open')} style={btnStyle(t)}>Open (O)</button>
-        <button type="button" disabled={live} onClick={() => (model.overlayName ? void setOverlay(null) : setPicker('compare'))} style={btnStyle(t)}>
-          {model.overlayName ? 'Remove compare' : 'Compare (C)'}
-        </button>
+      <div style={{ flexShrink: 0, background: panelFill(t), borderBottom: `1px solid ${t.line}` }}>
+        {touch ? (
+          <>
+            <div style={bandRow}>
+              {playEl}{speedEl}{clockEl}
+              <div style={{ flex: '1 1 0', minWidth: 0, fontSize: small, fontWeight: 600, color: t.fg2, lineHeight: 1.25 }}>{nameEl}{lengthEl}</div>
+              {buttonsEl}
+            </div>
+            <div style={{ ...bandRow, paddingTop: 0 }}>{scrubEl}</div>
+          </>
+        ) : (
+          <div style={bandRow}>
+            {playEl}{speedEl}{clockEl}{scrubEl}
+            {!compact && <span style={{ fontSize: TYPE.tiny, fontWeight: 600, color: t.fg2, whiteSpace: 'nowrap' }}>◀ ▶ step 0.1 s</span>}
+            {buttonsEl}
+          </div>
+        )}
       </div>
 
       {/* what is open, the second drive */}
-      <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '3px 10px', fontSize: 12.5, fontWeight: 600, color: t.fg2, minHeight: 22 }}>
-        <span data-testid="drive-name" style={{ fontFamily: FONTS.mono, color: t.fg, fontWeight: 700 }}>{drive.info.name}</span>
-        <span>{live ? `last ${LIVE_WINDOW_S} s · O opens a drive` : length(drive.info.durationS)}</span>
-        {model.overlayName && (
-          <>
-            <span style={{ width: 10, height: 10, background: t.rule, display: 'inline-block' }} />
-            <span data-testid="overlay-note">{model.overlayName} {signed(model.overlayOffset, 2)} s on {ALIGN_SHORT[model.align as AlignHow] ?? model.align}</span>
-            <select aria-label="Line the second drive up on" value={model.align} onChange={(e) => alignOverlay(e.target.value as AlignHow)}
-              style={{ background: t.bg, color: t.fg, border: `1px solid ${t.rule}`, fontSize: 12, fontFamily: FONTS.sans }}>
-              {ALIGNMENTS.map(([k, label]) => <option key={k} value={k}>line up on {label}</option>)}
-            </select>
-            <button type="button" aria-label="Slide it 0.1 s earlier" onClick={() => act((m) => m.nudgeOverlay(-0.1))} style={btnStyle(t, false, true)}>‹ 0.1 s</button>
-            <button type="button" aria-label="Slide it 0.1 s later" onClick={() => act((m) => m.nudgeOverlay(0.1))} style={btnStyle(t, false, true)}>0.1 s ›</button>
-          </>
-        )}
-        {note && <span style={{ color: t.warn }}>{note}</span>}
-      </div>
+      {touch
+        ? second && <div style={infoRow}>{second}</div>
+        : <div style={infoRow}>{nameEl}{lengthEl}{second}</div>}
 
-      <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', gap: 8, padding: 8, paddingTop: 2 }}>
+      <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', gap, padding: ch.pad, paddingTop: touch ? ch.pad : 2 }}>
         {/* map, g-g, this pull */}
-        <div style={{ width: leftW, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: compact ? 6 : 8, minHeight: 0 }}>
-          <figure style={{ margin: 0, flex: '1 1 0', minHeight: 0, border: `1px solid ${t.line}`, background: t.panel, position: 'relative' }}>
+        <div style={{ width: leftW, flexShrink: 0, display: 'flex', flexDirection: 'column', gap, minHeight: 0 }}>
+          <figure style={{ ...box, margin: 0, flex: '1 1 0', position: 'relative' }}>
             <ReplayMap drive={drive} theme={t} cursorT={now} events={events} colourBy={colourBy} onColourBy={setColourBy}
               onPick={(tt) => setCursor(tt - origin)} />
           </figure>
-          <div style={{ height: bottomH, flexShrink: 0, display: 'flex', gap: compact ? 6 : 8 }}>
-            <figure style={{ margin: 0, aspectRatio: '1', height: '100%', border: `1px solid ${t.line}`, background: t.panel }}>
+          <div style={{ height: bottomH, flexShrink: 0, display: 'flex', gap }}>
+            <figure style={{ ...box, margin: 0, aspectRatio: '1', height: '100%' }}>
               <GG drive={drive} t={now} theme={t} />
             </figure>
-            <div data-testid="this-pull" style={{ flex: '1 1 0', minWidth: 0, minHeight: 0, overflowY: 'auto', border: `1px solid ${t.line}`, padding: compact ? '4px 8px' : '8px 10px',
-              display: 'flex', flexDirection: 'column', gap: compact ? 2 : 6 }}>
-              <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.06em' }}>THIS PULL</div>
-              <div data-testid="pull" style={{ fontSize: compact ? 11.5 : 12.5, color: t.fg2 }}>
+            <div data-testid="this-pull" style={{ ...box, flex: '1 1 0', overflowY: 'auto', padding: compact ? '4px 8px' : '7px 10px',
+              display: 'flex', flexDirection: 'column', gap: compact ? 2 : 5 }}>
+              <div style={caps}>THIS PULL</div>
+              <div data-testid="pull" style={{ fontSize: small, fontWeight: 600, color: t.fg2 }}>
                 {pull
                   ? `${Number.isFinite(pull.gear) ? `${ordinal(pull.gear)} gear · ` : ''}${num(pull.rpm0)} → ${num(pull.rpm1)} rpm · ${pull.tpsMean > 85 ? 'full' : 'part'} throttle ${num(pull.tpsMean)} %`
                   : 'Not on the throttle here.'}
               </div>
-              <div style={{ fontFamily: FONTS.mono, fontSize: compact ? 15 : 18, fontWeight: 700 }}>
+              <div style={{ fontFamily: FONTS.mono, fontSize: compact ? 15 : touch ? 20 : 18, fontWeight: 800, letterSpacing: '-0.03em' }}>
                 {Number.isFinite(torque) ? `${num(torque)} N·m · ${num(torqueToHp(torque, rpmNow))} hp` : '—'}
               </div>
-              <div style={{ fontSize: compact ? 11 : 12, color: t.fg2 }}>{Number.isFinite(rpmNow) ? `at ${num(rpmNow)} rpm, now (modelled)` : ''}</div>
+              <div style={{ fontSize: small, fontWeight: 600, color: t.fg2 }}>{Number.isFinite(rpmNow) ? `at ${num(rpmNow)} rpm, now (modelled)` : ''}</div>
               <div style={{ flexGrow: 1 }} />
               <button type="button" onClick={() => openInPower(drive.info.name, pull?.t0 ?? now - 5, pull?.t1 ?? now + 5)}
-                style={{ ...btnStyle(t), minHeight: compact ? 26 : 32, flexShrink: 0 }}>Open in Power (F5)</button>
+                style={{ ...btn(), whiteSpace: 'normal', lineHeight: 1.1 }}>Open in Power (F5)</button>
             </div>
           </div>
         </div>
 
         {/* lanes and calculated readouts */}
-        <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', gap: compact ? 6 : 8 }}>
-          <figure style={{ margin: 0, flex: '1 1 0', minHeight: 0, border: `1px solid ${t.line}`, background: t.panel }}>
+        <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', gap }}>
+          <figure style={{ ...box, margin: 0, flex: '1 1 0' }}>
             <Lanes model={model} drive={drive} lanes={lanes} events={events} theme={t} window={model.window}
               cursorA={tA} cursorB={tB} overlayKey={overlayKey}
               onCursor={(tt, which) => setCursor(tt, which)} onZoom={(f, around) => act((m) => m.zoom(f, around))}
               onPan={(f) => act((m) => m.pan(f))} onRemove={(id) => setLanes((ls) => ls.filter((l) => l.id !== id))} />
           </figure>
           <div data-testid="calc" style={{ flexShrink: 0, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: compact ? 4 : 6 }}>
-            {CALC.map((ch) => {
-              const meta = channelMeta(ch, drive);
+            {CALC.map((c) => {
+              const meta = channelMeta(c, drive);
               return (
-                <button key={ch} type="button" title="Click to add as a lane" onClick={() => addLane(ch)}
-                  style={{ border: `1px solid ${t.line}`, padding: compact ? '2px 6px' : '5px 8px', background: t.panel, textAlign: 'left', cursor: 'pointer', fontFamily: FONTS.sans, color: t.fg }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: t.fg2 }}>{meta.label}</div>
-                  <div data-calc={ch} style={{ fontFamily: FONTS.mono, fontSize: compact ? 14 : 17, fontWeight: 700 }}>{valueText(meta, at(ch))}</div>
+                <button key={c} type="button" title="Click to add as a lane" onClick={() => addLane(c)}
+                  style={{ ...panelStyle(t, { cut: 10 }), minHeight: hit, padding: compact ? '2px 8px' : '4px 10px', textAlign: 'left', cursor: 'pointer', fontFamily: FONTS.sans,
+                    display: 'flex', flexDirection: 'column', justifyContent: 'center', touchAction: 'manipulation' }}>
+                  <div style={{ fontSize: small, fontWeight: 700, color: t.fg2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>{meta.label}</div>
+                  <div data-calc={c} style={{ fontFamily: FONTS.mono, fontSize: touch ? 20 : compact ? 14 : 17, fontWeight: 800, letterSpacing: '-0.03em', lineHeight: 1.1, whiteSpace: 'nowrap' }}>{valueText(meta, at(c))}</div>
                 </button>
               );
             })}
@@ -409,28 +460,29 @@ export default function ReplayScreen() {
         </div>
 
         {/* every sensor at the cursor */}
-        <aside style={{ width: asideW, flexShrink: 0, border: `1px solid ${t.line}`, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          <div style={{ padding: '6px 10px', borderBottom: `1px solid ${t.line}`, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.06em' }}>ALL SENSORS AT CURSOR</span>
-            <span style={{ fontSize: 11, color: t.fg2 }}>click = add lane</span>
+        <aside style={{ ...box, width: asideW, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ padding: '7px 10px 5px', borderBottom: `1px solid ${t.line}`, display: 'flex', flexWrap: 'wrap', columnGap: 8, justifyContent: 'space-between', alignItems: 'baseline', flexShrink: 0 }}>
+            <span style={caps}>ALL SENSORS AT CURSOR</span>
+            <span style={{ fontSize: TYPE.tiny, fontWeight: 600, color: t.fg2 }}>click = add lane</span>
           </div>
-          <div style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', padding: '4px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', padding: '4px 8px 8px', display: 'flex', flexDirection: 'column', gap: 6 }}>
             {GROUPS.filter((g) => g.key !== 'calc').map((g) => {
-              const rows = Object.keys(drive.series).filter((ch) => channelMeta(ch, drive).group === g.key && drive.series[ch]!.t.length);
+              const rows = Object.keys(drive.series).filter((c) => channelMeta(c, drive).group === g.key && drive.series[c]!.t.length);
               if (!rows.length) return null;
               return (
                 <div key={g.key} data-group={g.key}>
-                  <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.06em', color: t.accent, padding: '3px 0' }}>{g.title}</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 12, rowGap: 1 }}>
-                    {rows.map((ch) => {
-                      const meta = channelMeta(ch, drive);
-                      const on = lanes.some((l) => l.id === ch || l.extra === ch);
+                  <div style={{ ...caps, color: t.accent, padding: '4px 0 3px' }}>{g.title}</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 6, rowGap: 2 }}>
+                    {rows.map((c) => {
+                      const meta = channelMeta(c, drive);
+                      const on = lanes.some((l) => l.id === c || l.extra === c);
                       return (
-                        <button key={ch} type="button" data-sensor={ch} onClick={() => addLane(ch)} aria-pressed={on}
-                          style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 12, border: 0, borderBottom: `1px solid ${t.sunk}`,
-                            padding: '2px 0', background: 'transparent', color: t.fg, cursor: 'pointer', fontFamily: FONTS.sans, textAlign: 'left' }}>
-                          <span style={{ color: on ? t.accent : t.fg2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta.label}</span>
-                          <span style={{ fontFamily: FONTS.mono, fontWeight: 700, whiteSpace: 'nowrap' }}>{valueText(meta, at(ch))}</span>
+                        <button key={c} type="button" data-sensor={c} onClick={() => addLane(c)} aria-pressed={on}
+                          style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', minWidth: 0, minHeight: hit, boxSizing: 'border-box', border: 0,
+                            borderLeft: `3px solid ${on ? t.accent : 'transparent'}`, borderBottom: `1px solid ${t.line}`, padding: '2px 6px',
+                            background: on ? t.sunk : 'transparent', color: t.fg, cursor: 'pointer', fontFamily: FONTS.sans, textAlign: 'left', touchAction: 'manipulation' }}>
+                          <span style={{ fontSize: small, fontWeight: 600, lineHeight: 1.15, color: on ? t.accent : t.fg2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{meta.label}</span>
+                          <span style={{ fontFamily: FONTS.mono, fontSize: touch ? TYPE.body : TYPE.label, fontWeight: 700, lineHeight: 1.15, whiteSpace: 'nowrap' }}>{valueText(meta, at(c))}</span>
                         </button>
                       );
                     })}
@@ -444,11 +496,4 @@ export default function ReplayScreen() {
       {pickerEl}
     </div>
   );
-}
-
-function btnStyle(t: Theme, primary = false, small = false) {
-  return {
-    fontFamily: FONTS.sans, fontSize: small ? 12 : 12.5, fontWeight: 700, minHeight: small ? 24 : 30, padding: small ? '0 8px' : '0 12px', cursor: 'pointer',
-    background: primary ? t.accent : t.bg, color: primary ? t.onAccent : t.fg, border: `2px solid ${primary ? t.accent : t.rule}`, whiteSpace: 'nowrap' as const,
-  };
 }

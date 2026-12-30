@@ -1,24 +1,125 @@
 /**
  * F1 Live: every sensor grouped by system (design canvas artboard 2, ported
- * from screens/sensors.py). The groups in three columns, the switches strip,
- * and the raw bytes drawer. The groups share their column's height by tile
- * count and each sizes its tiles to the room it gets, so the screen is full
- * whatever the map has; a group with nothing to show (the CYD's with no CYD)
- * is left out.
+ * from screens/sensors.py). On top a band with the five numbers a driver
+ * looks for (rpm with its bar in the tach's colour, speed, gear, coolant,
+ * volts), each filling with its alarm colour. Under it the groups as panels
+ * in three columns, then the switches strip with the buttons for the other
+ * ECU data (closed until asked for) and the raw bytes drawer. The groups
+ * share their column's height by tile count and each sizes its tiles to the
+ * room it gets, so the screen is full whatever the map has; a group with
+ * nothing to show (the CYD's with no CYD) is left out.
  */
-import { memo, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { CompactContext, TileScaleContext, useCompact } from './compact';
-import { useSession } from '../../core/session';
-import { FONTS } from '../theme';
+import { alarmLevel, useSession } from '../../core/session';
+import { FONTS, type Theme } from '../theme';
+import { gearText, RPM_MAX } from '../drive/Hud';
+import { tachColour } from '../drive/tachcolour';
+import { btnStyle, levelColours, Meter, panelStyle, Stat, TYPE, useChrome, type Level } from '../kit';
 import { COMPACT_BELOW, useStageSize } from '../shell/Stage';
 import { useTheme } from '../shell/useTheme';
 import { IdleBar } from './IdleBar';
 import { COLUMNS, extraSwitches, fitTiles, GROUPS, groupShown, groupWeight, otherChannels, shortLabel, SWITCHES, tilesFor, type GroupDef } from './layout';
-import { hatch, VerifiedMark } from './marks';
+import { hatch, LevelIcon, VerifiedMark } from './marks';
 import { formatValue, isVerified, unitsOf } from '../shell/format';
 import { RAW_PANEL, RawDrawer, unmappedAddrs } from './RawDrawer';
 import { Tile } from './Tile';
+
+const fresh = (s: ReturnType<typeof useSession.getState>, n: string) => (s.channels[n]?.fresh ? s.channels[n]!.value : null);
+
+// ---------------------------------------------------------------- the header band
+
+/** One cell of the header band: a panel that fills with its alarm colour, hatched while there is no data. */
+function HeroCell({ t, id, level, stale, grow = 1, children }: { t: Theme; id: string; level: Level; stale: boolean; grow?: number; children: ReactNode }) {
+  const compact = useCompact();
+  return (
+    <div data-testid={`live-hero-${id}`} data-level={level} data-stale={stale || undefined}
+      style={{ ...panelStyle(t, { level, cut: compact ? 8 : 12 }), ...(stale && !level ? { background: hatch(t.panel, t.sunk) } : {}),
+        flex: `${grow} 1 0`, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: compact ? 2 : 4,
+        padding: compact ? '2px 10px 5px' : '5px 12px 8px', overflow: 'hidden' }}>
+      {children}
+    </div>
+  );
+}
+
+/** The label with the alarm's shape after it: colour is never the only signal. */
+function heroLabel(t: Theme, text: string, level: Level): ReactNode {
+  if (!level) return text;
+  return <>{text} <span aria-hidden style={{ display: 'inline-block', verticalAlign: '-1px' }}><LevelIcon level={level} size={11} color={levelColours(t, level).ink} /></span></>;
+}
+
+const HeroRpm = memo(function HeroRpm({ size }: { size: number }) {
+  const t = useTheme();
+  const rpm = useSession((s) => { const v = fresh(s, 'rpm'); return v === null ? null : Math.round(v); });
+  const level = useSession((s) => alarmLevel(s, 'rpm'));
+  return (
+    <HeroCell t={t} id="rpm" level={level} stale={rpm === null} grow={2}>
+      <Stat t={t} label={heroLabel(t, 'RPM', level)} level={level} value={rpm === null ? '----' : rpm} size={size} />
+      <Meter t={t} frac={rpm === null ? null : rpm / RPM_MAX} level={level} stale={rpm === null} height={8} color={tachColour(rpm ?? 0, t)} />
+    </HeroCell>
+  );
+});
+
+/** Speed in the units of the setup (as the Map view shows it) and the gear worked out from rpm and speed. */
+const HeroSpeed = memo(function HeroSpeed({ size }: { size: number }) {
+  const t = useTheme();
+  const units = useSession((s) => s.units);
+  const text = useSession((s) => {
+    const v = fresh(s, 'vss') ?? fresh(s, 'gps_speed');
+    return v === null ? '--' : String(Math.round(s.units === 'imperial' ? v / 1.609344 : v));
+  });
+  const level = useSession((s) => alarmLevel(s, 'vss'));
+  return (
+    <HeroCell t={t} id="speed" level={level} stale={text === '--'}>
+      <Stat t={t} label={heroLabel(t, 'Speed', level)} level={level} value={text} unit={units === 'imperial' ? 'mph' : 'km/h'} size={size} />
+    </HeroCell>
+  );
+});
+
+const HeroGear = memo(function HeroGear({ size }: { size: number }) {
+  const t = useTheme();
+  const gear = useSession((s) => gearText(fresh(s, 'rpm'), fresh(s, 'vss') ?? fresh(s, 'gps_speed')));
+  return (
+    <HeroCell t={t} id="gear" level={0} stale={false} grow={0.6}>
+      <Stat t={t} label="Gear" value={<span style={{ color: t.ok }}>{gear || '·'}</span>} size={size} />
+    </HeroCell>
+  );
+});
+
+/** A channel of the band (coolant, volts): its value, its alarm level and a bar over the channel's range. */
+const HeroChannel = memo(function HeroChannel({ name, label, size }: { name: string; label: string; size: number }) {
+  const t = useTheme();
+  const st = useSession((s) => s.channels[name]);
+  const units = useSession((s) => s.units);
+  const level = useSession((s) => alarmLevel(s, name));
+  const stale = !st || !st.fresh || st.value === null;
+  const span = st ? st.spec.max - st.spec.min || 1 : 1;
+  // one short word, as the Map view's chips: "° C" is a degree here
+  const unit = (st ? unitsOf(st.spec, units) : '').split(' ')[0]!;
+  return (
+    <HeroCell t={t} id={name} level={level} stale={stale}>
+      <Stat t={t} label={heroLabel(t, label, level)} level={level} value={formatValue(st, units, 1)} unit={stale ? undefined : unit || undefined} size={size} />
+      <Meter t={t} frac={stale ? null : (st!.value! - st!.spec.min) / span} level={level} stale={stale} height={8} />
+    </HeroCell>
+  );
+});
+
+/** The header band: what a driver reads first, at a glance. */
+function Hero({ compact }: { compact: boolean }) {
+  const size = compact ? TYPE.value : TYPE.big;
+  return (
+    <div data-testid="live-hero" style={{ flexShrink: 0, display: 'flex', gap: compact ? 6 : 8, padding: compact ? '6px 6px 0' : '8px 8px 0' }}>
+      <HeroRpm size={size} />
+      <HeroSpeed size={size} />
+      <HeroGear size={size} />
+      <HeroChannel name="ect" label="Coolant" size={size} />
+      <HeroChannel name="batt" label="Volts" size={size} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- the groups
 
 /** An element's inner size in design pixels (the stage's scale does not change it); 0 x 0 until measured. */
 function useBox(): [RefObject<HTMLDivElement>, { w: number; h: number }] {
@@ -49,17 +150,18 @@ function Group({ group }: { group: GroupDef }) {
   const padX = compact ? 6 : 10, padY = compact ? 4 : 8;
   const fit = fitTiles(defs.length, box.w - 2 * padX, box.h - 2 * padY, gap, compact);
   return (
-    <section aria-label={title} style={{ border: `2px solid ${t.rule}`, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden',
+    <section aria-label={title} style={{ ...panelStyle(t, { cut: false }), display: 'flex', flexDirection: 'column', overflow: 'hidden',
       flexGrow: groupWeight(group, defs.length), flexShrink: 1, flexBasis: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: compact ? '3px 8px' : '6px 10px', borderBottom: `1px solid ${t.rule}`, flexShrink: 0 }}>
-        <h2 style={{ margin: 0, fontSize: 13, fontWeight: 800, letterSpacing: '0.06em' }}>{title}</h2>
-        <span style={{ fontSize: 12, color: t.fg2, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub}</span>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: compact ? '3px 8px' : '6px 12px 5px', borderBottom: `1px solid ${t.line}`, flexShrink: 0 }}>
+        <h2 style={{ margin: 0, fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{title}</h2>
+        <span style={{ fontSize: TYPE.tiny, color: t.fg2, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{sub}</span>
       </div>
       {group.idleBar && <IdleBar compact={compact} />}
-      {/* never cut a row off: the tiles scroll inside the group if they still do not fit */}
+      {/* never cut a row off: the tiles scroll inside the group if they still do not fit.
+          fitTiles gets this box less its padding, so the padding here must stay the one taken off above. */}
       <div ref={boxRef} data-testid={`tiles-${group.id}`} data-cols={fit.cols} style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', display: 'grid',
         gridTemplateColumns: `repeat(${fit.cols}, minmax(0, 1fr))`, gridAutoRows: 'minmax(min-content, 1fr)',
-        gap, padding: `px ${padX}px` }}>
+        gap, padding: `${padY}px ${padX}px` }}>
         <TileScaleContext.Provider value={fit.scale}>
           {defs.map((d) => <Tile key={d.name} def={d} />)}
         </TileScaleContext.Provider>
@@ -68,7 +170,9 @@ function Group({ group }: { group: GroupDef }) {
   );
 }
 
-/** One value of the "other" band: label over value, no sparkline (there are dozens). */
+// ---------------------------------------------------------------- the other band, the switches
+
+/** One value of the "other" band: label over value, no sparkline (there are dozens). Dev detail, so the small size. */
 const MiniTile = memo(function MiniTile({ name }: { name: string }) {
   const t = useTheme();
   const st = useSession((s) => s.channels[name]);
@@ -78,28 +182,29 @@ const MiniTile = memo(function MiniTile({ name }: { name: string }) {
   const unit = unitsOf(st.spec, units);
   return (
     <div data-testid={`mini-${name}`} data-stale={stale || undefined} title={`${st.spec.label || name}${isVerified(st.spec) ? '' : ' (unverified)'}`}
-      style={{ border: `1px solid ${t.line}`, padding: '2px 5px', minWidth: 0, background: stale ? hatch(t.panel, t.sunk) : 'transparent' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 700, color: t.fg2, whiteSpace: 'nowrap', overflow: 'hidden' }}>
+      style={{ border: `1px solid ${t.line}`, padding: '3px 6px', minWidth: 0, background: stale ? hatch(t.panel, t.sunk) : t.sunk }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: TYPE.tiny, fontWeight: 700, color: t.fg2, whiteSpace: 'nowrap', overflow: 'hidden' }}>
         <VerifiedMark verified={isVerified(st.spec)} size={7} okColor={t.ok} unvColor={t.unverified} />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{shortLabel(st.spec.label || name)}</span>
       </div>
-      <div style={{ fontFamily: FONTS.mono, fontSize: 15, fontWeight: 700, lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden' }}>
-        {formatValue(st, units)}{unit && !stale ? <span style={{ fontFamily: FONTS.sans, fontSize: 10, fontWeight: 600, color: t.fg2 }}> {unit}</span> : null}
+      <div style={{ fontFamily: FONTS.mono, fontSize: 16, fontWeight: 800, lineHeight: 1.15, letterSpacing: '-0.02em', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+        {formatValue(st, units)}{unit && !stale ? <span style={{ fontFamily: FONTS.sans, fontSize: TYPE.tiny, fontWeight: 600, letterSpacing: 0, color: t.fg2 }}> {unit}</span> : null}
       </div>
     </div>
   );
 });
 
-/** Everything else the map reads, in one band: raw bytes not yet identified and the smoothed copies. */
+/** Everything else the map reads, in one band: raw bytes not yet identified and the smoothed copies. Shown when its button is on. */
 function OtherBand({ names, compact }: { names: string[]; compact: boolean }) {
   const t = useTheme();
   return (
-    <section aria-label="OTHER ECU DATA" style={{ flexShrink: 0, margin: compact ? '0 6px 6px' : '0 8px 8px', border: `2px solid ${t.rule}`, display: 'flex', flexDirection: 'column', maxHeight: '34%', minHeight: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '2px 8px', borderBottom: `1px solid ${t.rule}`, flexShrink: 0 }}>
-        <h2 style={{ margin: 0, fontSize: 12, fontWeight: 800, letterSpacing: '0.06em' }}>OTHER ECU DATA</h2>
-        <span style={{ fontSize: 11.5, color: t.fg2, fontWeight: 600 }}>{names.length} more values the map reads: raw bytes not identified yet, and worked-out copies</span>
+    <section aria-label="OTHER ECU DATA" data-testid="other-band" style={{ ...panelStyle(t, { cut: false }), flexShrink: 0, margin: compact ? '0 6px 6px' : '0 8px 8px',
+      display: 'flex', flexDirection: 'column', maxHeight: '34%', overflow: 'hidden' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: compact ? '3px 8px' : '6px 12px 5px', borderBottom: `1px solid ${t.line}`, flexShrink: 0 }}>
+        <h2 style={{ margin: 0, fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', whiteSpace: 'nowrap' }}>OTHER ECU DATA</h2>
+        <span style={{ fontSize: TYPE.tiny, color: t.fg2, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{names.length} more values the map reads: raw bytes not identified yet, and worked-out copies</span>
       </div>
-      <div data-testid="other-band" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(78px, 1fr))', gap: 3, padding: '4px 6px', overflowY: 'auto', minHeight: 0 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 1fr))', gap: 4, padding: '6px 8px', overflowY: 'auto', minHeight: 0 }}>
         {names.map((n) => <MiniTile key={n} name={n} />)}
       </div>
     </section>
@@ -108,6 +213,7 @@ function OtherBand({ names, compact }: { names: string[]; compact: boolean }) {
 
 function Switch({ name, label }: { name: string; label: string }) {
   const t = useTheme();
+  const ch = useChrome();
   const st = useSession((s) => s.channels[name]);
   const known = !!st && st.fresh && st.value !== null;
   const on = known && st!.value! >= 0.5;
@@ -117,9 +223,10 @@ function Switch({ name, label }: { name: string; label: string }) {
       data-on={on || undefined}
       title={known ? `${label}: ${on ? 'on' : 'off'}` : `${label}: no data`}
       style={{
-        fontSize: 12, fontWeight: 700, padding: '5px 9px',
-        border: `2px ${known ? 'solid' : 'dashed'} ${on ? t.rule : t.line}`,
-        background: on ? t.accent : 'transparent', color: on ? t.onAccent : known ? t.fg2 : t.comment,
+        display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box', whiteSpace: 'nowrap',
+        minHeight: ch.touch ? ch.hit : 30, fontSize: ch.touch ? TYPE.body : TYPE.label, fontWeight: 700, padding: ch.touch ? '0 12px' : '0 9px',
+        border: `2px ${known ? 'solid' : 'dashed'} ${on ? t.accent : t.line}`,
+        background: on ? t.accent : known ? t.sunk : 'transparent', color: on ? t.onAccent : known ? t.fg2 : t.comment,
       }}
     >
       {label}
@@ -129,6 +236,7 @@ function Switch({ name, label }: { name: string; label: string }) {
 
 export default function LiveScreen() {
   const t = useTheme();
+  const ch = useChrome();
   const panel = useSession((s) => s.panel);
   const togglePanel = useSession((s) => s.togglePanel);
   const rawCount = useSession((s) => unmappedAddrs(s).length);
@@ -138,10 +246,14 @@ export default function LiveScreen() {
   const compact = useStageSize().height < COMPACT_BELOW;
   const shown = useSession(useShallow((s) => GROUPS.filter((g) => groupShown(g, s)).map((g) => g.id)));
   const others = useSession(useShallow((s) => otherChannels(s.channels)));
+  const [otherOpen, setOtherOpen] = useState(false);
   const columns = COLUMNS.map((ids) => ids.filter((id) => shown.includes(id))).filter((ids) => ids.length > 0);
+  // the strip's buttons: a finger's height on touch, but no wider than they need (the strip must stay one row where it can)
+  const stripBtn = (pressed: boolean): CSSProperties => ({ ...btnStyle(t, { hit: ch.hit, pressed }), padding: '0 12px', fontSize: ch.touch ? TYPE.body : TYPE.label });
   return (
     <CompactContext.Provider value={compact}>
     <div style={{ position: 'relative', flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: t.bg, color: t.fg, fontFamily: FONTS.sans }}>
+      <Hero compact={compact} />
       <div data-compact={compact || undefined} style={{ flexGrow: 1, minHeight: 0, display: 'flex', gap: compact ? 6 : 8, padding: compact ? 6 : 8 }}>
         {columns.map((ids) => (
           <div key={ids[0]} style={{ flex: '1 1 0', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: compact ? 6 : 8 }}>
@@ -149,20 +261,17 @@ export default function LiveScreen() {
           </div>
         ))}
       </div>
-      {others.length > 0 && <OtherBand names={others} compact={compact} />}
+      {others.length > 0 && otherOpen && <OtherBand names={others} compact={compact} />}
       <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: compact ? '0 6px 6px 6px' : '0 8px 8px 8px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.06em', marginRight: 4 }}>SWITCHES</span>
+        <span style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', marginRight: 4 }}>SWITCHES</span>
         {switches.map((s) => <Switch key={s.name} name={s.name} label={s.label} />)}
         <div style={{ flexGrow: 1 }} />
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => togglePanel(RAW_PANEL)}
-          style={{
-            fontFamily: FONTS.sans, fontSize: 12.5, fontWeight: 700, background: open ? t.accent : t.bg,
-            color: open ? t.onAccent : t.fg, border: `2px solid ${t.rule}`, padding: '6px 12px', minHeight: 32, cursor: 'pointer',
-          }}
-        >
+        {others.length > 0 && (
+          <button type="button" data-testid="other-toggle" aria-expanded={otherOpen} onClick={() => setOtherOpen((v) => !v)} style={stripBtn(otherOpen)}>
+            Other ECU data ({others.length})
+          </button>
+        )}
+        <button type="button" aria-expanded={open} onClick={() => togglePanel(RAW_PANEL)} style={stripBtn(open)}>
           Raw bytes ({rawCount}) {open ? '◂' : '▸'}
         </button>
       </div>

@@ -2,11 +2,14 @@
  * The screen router. F1 Live and F2 Drive are part of the shell bundle; the
  * other screens load on first use from src/ui/<area>/index.tsx, whose default
  * export is the screen component (it fills the area under the top bar).
+ * While one loads, or if one stops with an error, a centred panel says so.
  */
 import { Component, lazy, Suspense, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
 import { SCREENS, useSession, type ScreenId } from '../../core/session';
 import DriveScreen from '../drive/index';
 import LiveScreen from '../live/index';
+import { panelStyle, TYPE, useChrome } from '../kit/index';
+import { FONTS } from '../theme';
 import { useTheme } from './useTheme';
 
 const LAZY: Record<Exclude<ScreenId, 'live' | 'drive'>, ComponentType> = {
@@ -24,10 +27,15 @@ export function screenComponent(id: ScreenId): ComponentType {
   return LAZY[id];
 }
 
-function Note({ children }: { children: ReactNode }) {
+/** A centred panel with one message: "Loading…" while a screen's code arrives, or the error that stopped it. */
+function Note({ children, error }: { children: ReactNode; error?: boolean }) {
   const t = useTheme();
+  const ch = useChrome();
   return (
-    <div style={{ padding: 24, color: t.fg2, fontSize: 15, fontWeight: 600 }}>{children}</div>
+    <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: ch.pad * 2, boxSizing: 'border-box' }}>
+      <div style={{ ...panelStyle(t, { rail: error ? t.alarm : undefined }), maxWidth: 640, padding: ch.touch ? '18px 26px 20px 22px' : '14px 22px 16px 18px',
+        fontFamily: FONTS.sans, fontSize: ch.touch ? TYPE.title : TYPE.body, fontWeight: 700, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{children}</div>
+    </div>
   );
 }
 
@@ -45,7 +53,7 @@ class ScreenBoundary extends Component<{ id: ScreenId; children: ReactNode }, { 
   render() {
     if (this.state.error) {
       const name = SCREENS.find((s) => s.id === this.props.id)?.name ?? this.props.id;
-      return <Note>{name} stopped with an error: {this.state.error.message}. The other screens still work.</Note>;
+      return <Note error>{name} stopped with an error: {this.state.error.message}. The other screens still work.</Note>;
     }
     return this.props.children;
   }

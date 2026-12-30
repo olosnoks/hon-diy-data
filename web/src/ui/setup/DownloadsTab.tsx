@@ -2,13 +2,17 @@
  * Setup > Downloads: direct links to the newest GitHub release for every
  * platform (Windows, Linux, Android, the CYD firmware, the offline web app).
  * The release list comes from the GitHub API, asked only when this tab opens.
- * The last answer is kept so the tab still shows something offline. The
- * build for the device you're on is marked, and an update is flagged when
- * the release is newer than what's running.
+ * The last answer is kept so the tab still shows something offline. Each
+ * platform is one row; the build for the device you're on has the accent
+ * rail and the filled Download button. An update is flagged when the release
+ * is newer than what's running, and in the Android app the Update now button
+ * downloads and installs it here, with a bar that fills as it downloads.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { getAppUpdater, type AppUpdater, type UpdateEvent } from '../../platform/nativeupdate';
-import { Button, Card, mono, Note, useTheme } from '../bytes/controls';
+import { FONTS } from '../theme';
+import { Btn, btnStyle, Meter, Panel, panelStyle, TYPE, useChrome } from '../kit';
+import { mono, Note, useTheme } from '../bytes/controls';
 
 export const REPO = 'olosnoks/hon-diy-data';
 export const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
@@ -102,6 +106,7 @@ export function updateText(e: UpdateEvent | null): string {
 
 export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; updater?: AppUpdater | null }) {
   const t = useTheme();
+  const ch = useChrome();
   const updater = props.updater === undefined ? getAppUpdater() : props.updater;
   const [progress, setProgress] = useState<UpdateEvent | null>(null);
   const updating = progress !== null && progress.kind !== 'error';
@@ -133,51 +138,58 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; u
     }
   };
 
+  // the bar under Update now: how much is down, full while Android checks and installs, red when it failed
+  const frac = !progress ? null : progress.kind === 'progress' ? (progress.total > 0 ? progress.done / progress.total : null)
+    : progress.kind === 'error' || progress.state !== 'downloading' ? 1 : 0;
+  const num = { fontFamily: FONTS.mono, fontWeight: 800, letterSpacing: '-0.02em' } as const;
+
   return (
-    <Card
+    <Panel t={t}
       title={release ? `Downloads · ${(release.name ?? '').replace(/^hondalog\b/i, 'SkonData') || `SkonData ${latest}`}` : 'Downloads'}
-      right={<Button onClick={load} disabled={state === 'loading'} testId="downloads-refresh">{state === 'loading' ? 'Checking…' : 'Check again'}</Button>}
-      style={{ maxWidth: 1100 }}
+      right={<Btn t={t} onClick={load} disabled={state === 'loading'} testId="downloads-refresh">{state === 'loading' ? 'Checking…' : 'Check again'}</Btn>}
+      style={{ maxWidth: 1100 }} bodyStyle={{ padding: `${ch.pad}px 12px 12px` }}
     >
-      <div data-testid="downloads-status" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8, fontSize: 14 }}>
-        <span>Running <span style={mono}>{props.running}</span></span>
-        {release && <span>· latest <span style={mono}>{latest}</span>{release.published_at ? ` (${release.published_at.slice(0, 10)})` : ''}</span>}
+      <div data-testid="downloads-status" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: ch.gap, fontSize: TYPE.body, fontWeight: 600 }}>
+        <span>Running <span style={{ ...num, fontSize: TYPE.title }}>{props.running}</span></span>
+        {release && <span>· latest <span style={{ ...num, fontSize: TYPE.title }}>{latest}</span>{release.published_at ? ` (${release.published_at.slice(0, 10)})` : ''}</span>}
         {release && (update
-          ? <span data-testid="downloads-update" style={{ background: t.accent, color: t.onAccent, fontWeight: 800, padding: '2px 8px' }}>UPDATE AVAILABLE</span>
-          : <span style={{ color: t.ok, fontWeight: 700 }}>up to date</span>)}
+          ? <span data-testid="downloads-update" style={{ background: t.accent, color: t.onAccent, fontWeight: 800, letterSpacing: '0.05em', padding: '3px 10px' }}>UPDATE AVAILABLE</span>
+          : <span style={{ color: t.ok, fontWeight: 800 }}>up to date</span>)}
         {state === 'error' && <span style={{ color: t.alarm, fontWeight: 700 }}>{release ? `offline, showing the last check: ${error}` : `could not check: ${error}`}</span>}
       </div>
 
       {updater && apk && (
-        <div data-testid="downloads-inapp" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, padding: '8px 10px', border: `2px solid ${update ? t.accent : t.rule}` }}>
-          <Button kind={update ? 'primary' : 'normal'} disabled={updating} onClick={startUpdate} testId="downloads-update-now">
-            {updating ? 'Updating…' : update ? `Update to ${latest} now` : `Install ${latest} again`}
-          </Button>
-          <span style={{ fontSize: 13, color: progress?.kind === 'error' ? t.alarm : t.fg2, fontWeight: progress ? 700 : 400, minWidth: 0 }} data-testid="downloads-progress">
-            {progress ? updateText(progress) : `Downloads ${apk.asset.name} (${sizeText(apk.asset.size)}) and installs it here. The drives and settings stay.`}
-          </span>
+        <div data-testid="downloads-inapp" style={{ ...panelStyle(t, { rail: update ? t.accent : t.line, cut: false }), marginBottom: ch.gap + 2 }}>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: `${ch.pad}px 12px` }}>
+            <Btn t={t} primary={update} disabled={updating} onClick={startUpdate} testId="downloads-update-now">
+              {updating ? 'Updating…' : update ? `Update to ${latest} now` : `Install ${latest} again`}
+            </Btn>
+            <span style={{ flex: '1 1 260px', fontSize: TYPE.label, color: progress?.kind === 'error' ? t.alarm : progress ? t.fg : t.fg2, fontWeight: progress ? 700 : 500, minWidth: 0 }} data-testid="downloads-progress">
+              {progress ? updateText(progress) : `Downloads ${apk.asset.name} (${sizeText(apk.asset.size)}) and installs it here. The drives and settings stay.`}
+            </span>
+          </div>
+          <Meter t={t} frac={frac} color={progress?.kind === 'error' ? t.alarm : undefined} />
         </div>
       )}
 
       {downloads.length > 0 ? (
-        <div role="table" aria-label="release downloads" style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto auto', columnGap: 14, rowGap: 6, alignItems: 'center' }}>
+        <div role="table" aria-label="release downloads" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {downloads.map((d) => {
             const here = d.key === mine || (mine === 'linux' && d.key === 'appimage' && !downloads.some((x) => x.key === 'linux'));
-            return [
-              <span key={`${d.key}-l`} role="cell" style={{ fontWeight: 800, fontSize: 15, whiteSpace: 'nowrap' }}>
-                {d.label}{here && <span style={{ marginLeft: 8, fontSize: 11, border: `1.5px solid ${t.accent}`, color: t.accent, padding: '0 4px' }}>THIS DEVICE</span>}
-              </span>,
-              <span key={`${d.key}-w`} role="cell" style={{ fontSize: 13, color: t.fg2, minWidth: 0 }}>
-                <span style={{ ...mono, color: t.fg }}>{d.asset.name}</span> · {d.what}
-              </span>,
-              <span key={`${d.key}-s`} role="cell" style={{ ...mono, fontSize: 13, whiteSpace: 'nowrap' }}>{sizeText(d.asset.size)}</span>,
-              <a key={`${d.key}-a`} role="cell" data-testid={`download-${d.key}`} href={d.asset.browser_download_url} target="_blank" rel="noopener noreferrer"
-                style={{
-                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 40, padding: '0 16px',
-                  background: here ? t.accent : t.panel, color: here ? t.onAccent : t.fg, border: `2px solid ${here ? t.accent : t.rule}`,
-                  fontWeight: 800, fontSize: 14, textDecoration: 'none', whiteSpace: 'nowrap',
-                }}>Download</a>,
-            ];
+            return (
+              <div key={d.key} role="row" data-here={here || undefined}
+                style={{ ...panelStyle(t, { rail: here ? t.accent : t.line, cut: false }), display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 4, padding: '6px 10px 6px 12px' }}>
+                <span role="cell" style={{ flex: '0 0 250px', maxWidth: '100%', fontWeight: 800, fontSize: TYPE.title, whiteSpace: 'nowrap' }}>
+                  {d.label}{here && <span style={{ marginLeft: 8, fontSize: TYPE.tiny, fontWeight: 800, letterSpacing: '0.05em', background: t.accent, color: t.onAccent, padding: '1px 6px', verticalAlign: 'middle' }}>THIS DEVICE</span>}
+                </span>
+                <span role="cell" style={{ flex: '1 1 260px', fontSize: TYPE.label, color: t.fg2, minWidth: 0 }}>
+                  <span style={{ ...mono, color: t.fg, fontWeight: 700, overflowWrap: 'anywhere' }}>{d.asset.name}</span> · {d.what}
+                </span>
+                <span role="cell" style={{ ...num, flex: '0 0 84px', textAlign: 'right', fontSize: TYPE.body, whiteSpace: 'nowrap' }}>{sizeText(d.asset.size)}</span>
+                <a role="cell" data-testid={`download-${d.key}`} href={d.asset.browser_download_url} target="_blank" rel="noopener noreferrer"
+                  style={{ ...btnStyle(t, { hit: ch.hit, primary: here }), flexShrink: 0, textDecoration: 'none' }}>Download</a>
+              </div>
+            );
           })}
         </div>
       ) : state !== 'loading' && (
@@ -201,6 +213,6 @@ export function DownloadsTab(props: { running: string; fetchFn?: typeof fetch; u
           version and keeps the drives. A test-signed APK can&apos;t update a release-signed one. From 0.2.2 on the app updates itself here.</Note>
       ))}
       <Note>This tab asks GitHub (api.github.com) for the newest release when it opens. Nothing about you or your drives is sent.</Note>
-    </Card>
+    </Panel>
   );
 }

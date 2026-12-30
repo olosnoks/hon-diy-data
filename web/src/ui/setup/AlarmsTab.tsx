@@ -3,14 +3,21 @@
  * map, the live state of every rule, the alarm list (newest first) and
  * acknowledge. The engine is agent #3's AlarmEngine (src/core/alarms); the
  * tab reads it through AlarmSource so a test or the session can stand in.
+ *
+ * Look (0.4.0, docs/design/UI-REFRESH.md): every row is as high as a finger
+ * needs (useChrome().hit). An active alarm fills its row with its colour and
+ * carries its shape (triangle = warning, octagon = alarm); the log has a
+ * stripe in the colour of what happened; a rule shows its level as a filled
+ * tag with the same shape, and its state fills while the rule is raised.
  */
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { AlarmEngine, AlarmEvent } from '../../core/alarms';
 import { useSession } from '../../core/session';
 import { Button, Card, mono, Note, useTheme } from '../bytes/controls';
 import { tryParse } from '../bytes/MapView';
 import type { MapAlarm } from '../bytes/model/mapdoc';
+import { levelColours, TYPE, useChrome, type Level } from '../kit';
 
 export interface AlarmRow {
   name: string; label: string; severity: 'warn' | 'critical'; state: 'idle' | 'pending' | 'active' | 'latched';
@@ -66,14 +73,19 @@ export function ruleText(a: MapAlarm): string {
   return text;
 }
 
-const SHAPES: [string, string][] = [
-  ['■', 'filled square: link up, data flowing'], ['□', 'hollow square: off or not connected'], ['◐', 'half circle: working on it'],
-  ['○', 'ring: stall catcher armed'], ['▲', 'triangle + yellow band: warning limit'], ['⯃', 'octagon + filled tile: alarm limit'],
-  ['┆', 'dashed box: address is a guess'],
+/** Shape, its meaning, and how its tile is drawn in the key. */
+const SHAPES: [string, string, 'ok' | 'plain' | 'warn' | 'alarm' | 'guess'][] = [
+  ['■', 'filled square: link up, data flowing', 'ok'], ['□', 'hollow square: off or not connected', 'plain'], ['◐', 'half circle: working on it', 'plain'],
+  ['○', 'ring: stall catcher armed', 'plain'], ['▲', 'triangle + yellow band: warning limit', 'warn'], ['⯃', 'octagon + filled tile: alarm limit', 'alarm'],
+  ['┆', 'dashed box: address is a guess', 'guess'],
 ];
+
+const levelOf = (severity: unknown): Level => (severity === 'critical' ? 2 : 1);
+const shapeOf = (level: Level) => (level === 2 ? '⯃' : '▲');
 
 export function AlarmsTab(props: { source: AlarmSource | null; mapText: string }) {
   const t = useTheme();
+  const ch = useChrome();
   const src = props.source;
   useSyncExternalStore((fn) => (src ? src.subscribe(fn) : () => undefined), () => (src ? src.revision() : 0));
   const sessionAlarms = useSession((s) => s.alarms);
@@ -94,45 +106,67 @@ export function AlarmsTab(props: { source: AlarmSource | null; mapText: string }
   const unacked = active.some((r) => !r.acknowledged);
   const age = (secs: number) => (secs < 90 ? `${secs.toFixed(0)} s ago` : `${(secs / 60).toFixed(0)} min ago`);
 
+  const row: CSSProperties = { display: 'flex', gap: 12, alignItems: 'center', minHeight: ch.hit, boxSizing: 'border-box', padding: '4px 12px', fontSize: TYPE.body };
+  const num: CSSProperties = { ...mono, fontWeight: 700, letterSpacing: '-0.02em', whiteSpace: 'nowrap' };
+  const cell: CSSProperties = { height: ch.hit, padding: '4px 8px', boxSizing: 'border-box' };
+  const head: CSSProperties = { padding: '4px 8px 6px', fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', color: t.fg2, borderBottom: `1px solid ${t.rule}` };
+  const tag: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 9px', fontSize: TYPE.label, fontWeight: 800, whiteSpace: 'nowrap' };
+  const stripe = (e: AlarmLogRow) => (e.kind === 'cleared' ? t.ok : e.kind === 'acknowledged' ? t.comment : e.severity === 'critical' ? t.alarm : t.warn);
+  const tile = ch.touch ? 34 : 26;
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', gap: 8, alignItems: 'start' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', gap: ch.gap, alignItems: 'start' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: ch.gap, minWidth: 0 }}>
         <Card title="Alarm list · live, newest first" right={<Button kind={unacked ? 'primary' : 'normal'} disabled={!unacked} onClick={ack}>Acknowledge (Esc)</Button>}>
           {active.length === 0 && log.length === 0 && <Note>Nothing yet. Warnings and alarms appear here as they happen.</Note>}
           {active.map((r) => {
-            const alarm = r.severity === 'critical';
+            const level = levelOf(r.severity);
+            const c = levelColours(t, level);
             return (
-              <div key={`a-${r.name}`} data-testid="alarm-active" style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '6px 10px', marginBottom: 2,
-                background: alarm ? t.alarm : t.warn, color: alarm ? t.onAlarm : t.onWarn, fontWeight: 700 }}>
-                <span style={{ fontSize: 16 }}>{alarm ? '⯃' : '▲'}</span>
-                <span style={{ fontWeight: 800, width: 70 }}>{alarm ? 'ALARM' : 'WARN'}</span>
-                <span style={{ flex: 1 }}>{r.message || r.label}{r.unverified ? ' (unverified input)' : ''}</span>
-                <span style={mono}>{r.state === 'latched' ? 'latched' : 'active'}{r.acknowledged ? ' · ack' : ''}</span>
+              <div key={`a-${r.name}`} data-testid="alarm-active" data-level={level}
+                style={{ ...row, marginBottom: 2, background: c.bg, color: c.ink, borderLeft: `5px solid ${c.rail}`, fontWeight: 700 }}>
+                <span style={{ fontSize: ch.touch ? 26 : 20, lineHeight: 1, width: 28, textAlign: 'center' }}>{shapeOf(level)}</span>
+                <span style={{ fontWeight: 800, letterSpacing: '0.06em', width: 70 }}>{level === 2 ? 'ALARM' : 'WARN'}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>{r.message || r.label}{r.unverified ? ' (unverified input)' : ''}</span>
+                <span style={num}>{r.state === 'latched' ? 'latched' : 'active'}{r.acknowledged ? ' · ack' : ''}</span>
               </div>
             );
           })}
           {log.map((e, i) => (
-            <div key={`l-${i}`} style={{ display: 'flex', gap: 12, padding: '5px 10px', borderBottom: `2px solid ${t.sunk}` }}>
-              <span style={{ fontWeight: 800, width: 120 }}>{e.kind.toUpperCase()}</span>
-              <span style={{ flex: 1 }}>{e.name}: {e.message}</span>
-              <span style={mono}>{age(Math.max(0, now - e.t))}</span>
+            <div key={`l-${i}`} style={{ ...row, borderLeft: `5px solid ${stripe(e)}`, borderBottom: `1px solid ${t.line}`, fontWeight: 600 }}>
+              <span style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.06em', width: 132 }}>{e.kind.toUpperCase()}</span>
+              <span style={{ flex: 1, minWidth: 0 }}>{e.name}: {e.message}</span>
+              <span style={{ ...num, color: t.fg2 }}>{age(Math.max(0, now - e.t))}</span>
             </div>
           ))}
         </Card>
         <Card title={`Rules · from the address map (${rules.length})`}>
           {rules.length === 0 ? <Note>The map has no [[alarm]] rules{tryParse(props.mapText).map ? '' : ' (it does not load)'}.</Note> : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead><tr style={{ ...mono, fontSize: 12, textAlign: 'left' }}><th>RULE</th><th>CONDITION</th><th>LEVEL</th><th>LATCH</th><th>STATE</th></tr></thead>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: TYPE.label }}>
+              <thead><tr style={{ textAlign: 'left' }}><th style={head}>RULE</th><th style={head}>CONDITION</th><th style={head}>LEVEL</th><th style={head}>LATCH</th><th style={head}>STATE</th></tr></thead>
               <tbody>
                 {rules.map((a) => {
                   const st = rows.find((r) => r.name === a.name);
+                  const level = levelOf(a.severity);
+                  const c = levelColours(t, level);
+                  const off = a.enabled === false;
+                  const raised = !off && !!st && (st.state === 'active' || st.state === 'latched');
+                  const pending = !off && st?.state === 'pending';
                   return (
-                    <tr key={a.name} style={{ borderBottom: `1px solid ${t.line}`, opacity: a.enabled === false ? 0.5 : 1 }}>
-                      <td style={{ ...mono, fontWeight: 700, padding: '5px 4px' }}>{a.name}</td>
-                      <td style={mono}>{ruleText(a)}</td>
-                      <td>{(a.severity as string) === 'critical' ? 'alarm' : 'warn'}</td>
-                      <td>{a.latching ? 'yes' : ''}</td>
-                      <td style={mono}>{a.enabled === false ? 'off' : st ? `${st.state}${st.count ? ` · ${st.count}×` : ''}` : '—'}</td>
+                    <tr key={a.name} data-level={raised ? level : undefined} style={{ borderBottom: `1px solid ${t.line}`, opacity: off ? 0.5 : 1 }}>
+                      <td style={{ ...cell, ...mono, fontSize: TYPE.body, fontWeight: 800, borderLeft: `5px solid ${raised ? c.bg : 'transparent'}` }}>{a.name}</td>
+                      <td style={{ ...cell, ...mono, fontWeight: 600 }}>{ruleText(a)}</td>
+                      <td style={cell}>
+                        <span style={{ ...tag, background: c.bg, color: c.ink }}>
+                          <span aria-hidden style={{ fontSize: TYPE.body, lineHeight: 1 }}>{shapeOf(level)}</span>{level === 2 ? 'alarm' : 'warn'}
+                        </span>
+                      </td>
+                      <td style={{ ...cell, fontWeight: 700 }}>{a.latching ? 'yes' : ''}</td>
+                      <td style={cell}>
+                        <span style={{ ...tag, ...num, padding: raised || pending ? '2px 9px' : '2px 0', ...(raised ? { background: c.bg, color: c.ink } : pending ? { border: `2px dashed ${c.bg}` } : { color: st && !off ? t.fg : t.fg2 }) }}>
+                          {off ? 'off' : st ? `${st.state}${st.count ? ` · ${st.count}×` : ''}` : '—'}
+                        </span>
+                      </td>
                     </tr>
                   );
                 })}
@@ -143,9 +177,13 @@ export function AlarmsTab(props: { source: AlarmSource | null; mapText: string }
         </Card>
       </div>
       <Card title="Shape key">
-        {SHAPES.map(([icon, text]) => (
-          <div key={text} style={{ display: 'flex', gap: 10, alignItems: 'center', fontWeight: 700, padding: '3px 0' }}>
-            <span style={{ ...mono, width: 20, textAlign: 'center' }}>{icon}</span>{text}
+        {SHAPES.map(([icon, text, kind]) => (
+          <div key={text} style={{ display: 'flex', gap: 12, alignItems: 'center', minHeight: Math.max(tile + 6, ch.touch ? 44 : 32), fontSize: TYPE.label, fontWeight: 700 }}>
+            <span style={{ ...mono, width: tile, height: tile, flexShrink: 0, boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: ch.touch ? 20 : 16, fontWeight: 800, lineHeight: 1,
+              ...(kind === 'alarm' ? { background: t.alarm, color: t.onAlarm } : kind === 'warn' ? { background: t.warn, color: t.onWarn }
+                : kind === 'guess' ? { border: `2px dashed ${t.unverified}`, color: t.unverified } : { background: t.sunk, color: kind === 'ok' ? t.ok : t.fg }) }}>{icon}</span>
+            {text}
           </div>
         ))}
       </Card>

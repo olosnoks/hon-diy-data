@@ -7,6 +7,10 @@
  *
  * Mouse: click / drag = cursor A, Shift+click = cursor B, wheel = zoom around
  * the pointer, Shift+wheel = pan. A lane's × removes it.
+ *
+ * The look (0.4.0): each lane is a panel fill with its label, value and delta
+ * on a chip railed in the trace's colour, nothing under 12 px; cursor A is the
+ * live point's colour; the × is as big as a finger needs (useChrome().hit).
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import uPlot from 'uplot';
@@ -14,6 +18,7 @@ import 'uplot/dist/uPlot.min.css';
 import type { LoadedDrive } from '../../core/types';
 import type { ReplayModel } from '../../core/analysis/replay';
 import { FONTS, type Theme } from '../theme';
+import { panelFill, TYPE, useChrome } from '../kit';
 import { channelMeta, num, valueText } from './channels';
 import type { DriveEvent } from '../events/detect';
 import { clock, signed } from './fmt';
@@ -152,6 +157,7 @@ export interface LanesProps {
 
 export function Lanes(props: LanesProps) {
   const { model, drive, lanes, events, theme: t, window: win, cursorA, cursorB, overlayKey } = props;
+  const ch = useChrome();
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 600, h: 400 });
   useLayoutEffect(() => {
@@ -198,6 +204,9 @@ export function Lanes(props: LanesProps) {
   for (let k = Math.ceil(win[0] / step - 1e-9); k * step <= win[1] + 1e-9 && ticks.length < 60; k++) ticks.push(k * step);
 
   const evColour = (e: DriveEvent) => ({ stall: t.alarm, near_stall: t.warn, dropout: t.series[2], key_off: t.comment, vtec: t.ok, harsh_accel: t.unverified, harsh_brake: t.unverified, corner: t.unverified, knock: t.unverified, mark: t.fg }[e.kind]);
+  const fill = panelFill(t);
+  // the ×: a finger's width, never taller than its lane
+  const closeW = ch.hit, closeH = Math.max(22, Math.min(ch.hit, laneH - 1));
   const inWin = events.filter((e) => e.t1 + 0.5 >= win[0] + model.origin && e.t0 - 0.5 <= win[1] + model.origin);
 
   return (
@@ -209,27 +218,29 @@ export function Lanes(props: LanesProps) {
         const has = model.has(l.id);
         const delta = r?.stats && !meta.flag ? `Δ ${signed(-r.stats.delta, meta.decimals)}` : '';
         return (
-          <div key={l.id} data-lane={l.id} style={{ position: 'absolute', left: 0, right: 0, top: i * laneH, height: laneH, borderBottom: `1px solid ${t.line}` }}>
+          <div key={l.id} data-lane={l.id} style={{ position: 'absolute', left: 0, right: 0, top: i * laneH, height: laneH, boxSizing: 'border-box', background: fill, borderBottom: `1px solid ${t.line}` }}>
             {has ? (
               <LanePlot model={model} id={l.id} extra={l.extra} flag={!!meta.flag} width={size.w} height={laneH - 1}
                 colour={laneColour(t, i)} theme={t} range={ranges[l.id] ?? [0, 1]} window={win} overlayKey={overlayKey} />
             ) : (
               <div style={{ position: 'absolute', inset: 0, background: `repeating-linear-gradient(45deg, transparent 0 6px, ${t.sunk} 6px 9px)` }} />
             )}
-            <div style={{ position: 'absolute', left: 6, top: 3, display: 'flex', gap: 8, alignItems: 'baseline', pointerEvents: 'none', zIndex: 2,
-              background: t.panel + 'CC', padding: '0 4px' }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: t.fg }}>
+            <div style={{ position: 'absolute', left: 0, top: 2, maxWidth: `calc(100% - ${closeW + 4}px)`, boxSizing: 'border-box', overflow: 'hidden', whiteSpace: 'nowrap',
+              display: 'flex', gap: 10, alignItems: 'baseline', pointerEvents: 'none', zIndex: 2, lineHeight: 1.25,
+              background: t.panel + 'CC', borderLeft: `4px solid ${has ? laneColour(t, i) : t.rule}`, padding: '1px 8px 1px 6px' }}>
+              <span style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.03em', color: t.fg }}>
                 {meta.label}{meta.units && meta.units !== 'rpm' && !meta.label.endsWith(` ${meta.units}`) ? ` ${meta.units}` : ''}{l.extra ? ` · ${l.extra === 'idle_target' ? 'target' : channelMeta(l.extra, drive).label}` : ''}
               </span>
-              <span data-value={l.id} style={{ fontFamily: FONTS.mono, fontSize: 13, fontWeight: 700, color: t.fg }}>
+              <span data-value={l.id} style={{ fontFamily: FONTS.mono, fontSize: TYPE.title, fontWeight: 800, letterSpacing: '-0.02em', color: t.fg }}>
                 {has ? valueText({ ...meta, units: '' }, r?.value ?? NaN) : 'no data'}
                 {ex && Number.isFinite(ex.value) ? ` / ${num(ex.value)}` : ''}
               </span>
-              {delta && <span style={{ fontFamily: FONTS.mono, fontSize: 12, fontWeight: 700, color: t.accent }}>{delta}</span>}
+              {delta && <span style={{ fontFamily: FONTS.mono, fontSize: TYPE.label, fontWeight: 800, letterSpacing: '-0.02em', color: t.accent }}>{delta}</span>}
             </div>
             {lanes.length > 1 && (
               <button type="button" aria-label={`Remove lane ${meta.label}`} onClick={() => props.onRemove(l.id)}
-                style={{ position: 'absolute', right: 4, top: 2, zIndex: 3, background: 'transparent', color: t.fg2, border: 0, fontSize: 14, fontWeight: 700, cursor: 'pointer', padding: '0 4px' }}>×</button>
+                style={{ position: 'absolute', right: 0, top: 0, zIndex: 3, width: closeW, height: closeH, boxSizing: 'border-box', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-end',
+                  background: 'transparent', color: t.fg2, border: 0, fontFamily: FONTS.sans, fontSize: ch.touch ? 24 : 17, lineHeight: 1, fontWeight: 800, cursor: 'pointer', padding: '3px 8px 0 0', touchAction: 'manipulation' }}>×</button>
             )}
           </div>
         );
@@ -248,26 +259,26 @@ export function Lanes(props: LanesProps) {
           return <div key={e.id} title={e.title} style={{ position: 'absolute', left: xOf(e.t - model.origin) - 1, width: 2, top: 0, bottom: 0, background: evColour(e), opacity: 0.6 }} />;
         })}
         {inWin.filter((e) => e.kind === 'near_stall' || e.kind === 'stall').map((e) => (
-          <span key={e.id + 'l'} style={{ position: 'absolute', left: xOf(e.t0 - model.origin) - 4, top: laneH + 2, transform: 'translateX(-100%)', fontSize: 10.5, fontWeight: 700, color: evColour(e), whiteSpace: 'nowrap' }}>
+          <span key={e.id + 'l'} style={{ position: 'absolute', left: xOf(e.t0 - model.origin) - 4, top: laneH + 2, transform: 'translateX(-100%)', fontSize: TYPE.tiny, fontWeight: 800, color: evColour(e), background: t.panel + 'CC', padding: '0 3px', whiteSpace: 'nowrap' }}>
             {e.kind === 'stall' ? 'stall' : `dip ${num(e.value)}`}
           </span>
         ))}
         {cursorB !== null && cursorB >= win[0] && cursorB <= win[1] && (
           <div data-testid="cursor-b" style={{ position: 'absolute', left: xOf(cursorB) - 1, top: 0, bottom: 0, width: 0, borderLeft: `2px dashed ${t.accent}` }}>
-            <span style={{ position: 'absolute', bottom: 0, left: -8, width: 16, textAlign: 'center', background: t.accent, color: t.onAccent, fontSize: 11, fontWeight: 800 }}>B</span>
+            <span style={{ position: 'absolute', bottom: 0, left: -10, width: 18, textAlign: 'center', background: t.accent, color: t.onAccent, fontFamily: FONTS.mono, fontSize: TYPE.tiny, lineHeight: '16px', fontWeight: 800 }}>B</span>
           </div>
         )}
         {cursorA >= win[0] && cursorA <= win[1] && (
           <div data-testid="cursor-a" style={{ position: 'absolute', left: xOf(cursorA) - 1, top: 0, bottom: 0, width: 2, background: t.livePoint }}>
-            {cursorB !== null && <span style={{ position: 'absolute', bottom: 0, left: -7, width: 16, textAlign: 'center', background: t.livePoint, color: t.bg, fontSize: 11, fontWeight: 800 }}>A</span>}
+            {cursorB !== null && <span style={{ position: 'absolute', bottom: 0, left: -8, width: 18, textAlign: 'center', background: t.livePoint, color: t.bg, fontFamily: FONTS.mono, fontSize: TYPE.tiny, lineHeight: '16px', fontWeight: 800 }}>A</span>}
           </div>
         )}
       </div>
 
-      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: AXIS_H, borderTop: `1px solid ${t.line}`, background: t.panel }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: AXIS_H, boxSizing: 'border-box', borderTop: `1px solid ${t.line}`, background: t.sunk }}>
         {ticks.map((tt) => (
-          <span key={tt} style={{ position: 'absolute', left: Math.min(Math.max(2, xOf(tt) - 30), size.w - 62), width: 60, textAlign: 'center', top: 3,
-            fontFamily: FONTS.mono, fontSize: 11, color: t.fg }}>
+          <span key={tt} style={{ position: 'absolute', left: Math.min(Math.max(2, xOf(tt) - 31), size.w - 64), width: 62, textAlign: 'center', top: 0, lineHeight: `${AXIS_H - 1}px`, whiteSpace: 'nowrap',
+            fontFamily: FONTS.mono, fontSize: TYPE.tiny, fontWeight: 700, letterSpacing: '-0.02em', color: t.fg }}>
             {step < 1 ? clock(unix0 + tt, 1).slice(3) : clock(unix0 + tt)}
           </span>
         ))}

@@ -1,11 +1,13 @@
 /**
  * F2 Drive, two layouts: the full-screen map with the numbers over it (Hud.tsx),
  * and the gauges here: big numbers for the road (screens/drive.py). Six huge readouts,
- * rpm vs idle target and the launch margin under them, the trouble codes
- * and the MARK pad on the right (340 px).
+ * rpm vs idle target and the launch margin under them; on the right (340 px) the
+ * "Map view" button (a kit button, as high as a finger needs), the trouble codes
+ * and the MARK pad. Gaps and padding come from the kit's useChrome().
  */
 import { useEffect, useState } from 'react';
 import { FONTS } from '../theme';
+import { btnStyle, useChrome } from '../kit';
 import { useTheme } from '../shell/useTheme';
 import { IdleTargetBar, LaunchMarginBar } from './Bars';
 import { BigTile } from './BigTile';
@@ -38,20 +40,21 @@ export default function DriveScreen() {
 
 function Gauges({ onMap }: { onMap(): void }) {
   const t = useTheme();
+  const ch = useChrome();
   return (
-    <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', gap: 8, padding: 8, background: t.bg, color: t.fg, fontFamily: FONTS.sans }}>
-      <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ flexGrow: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gridTemplateRows: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+    <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', gap: ch.gap, padding: ch.pad, background: t.bg, color: t.fg, fontFamily: FONTS.sans }}>
+      <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: ch.gap }}>
+        <div style={{ flexGrow: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gridTemplateRows: 'repeat(2, minmax(0, 1fr))', gap: ch.gap }}>
           {DRIVE_SLOTS.map((n) => <BigTile key={n} name={n} />)}
         </div>
-        <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+        <div style={{ display: 'flex', gap: ch.gap, flexShrink: 0 }}>
           <IdleTargetBar />
           <LaunchMarginBar />
         </div>
       </div>
-      <div style={{ width: SIDE_W, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ width: SIDE_W, flexShrink: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: ch.gap }}>
         <button type="button" data-testid="drive-map" onClick={onMap}
-          style={{ height: 52, flexShrink: 0, border: `2px solid ${t.accent}`, background: t.sunk, color: t.fg, font: `800 19px ${FONTS.sans}`, touchAction: 'manipulation' }}>
+          style={{ ...btnStyle(t, { hit: ch.hit }), width: '100%', flexShrink: 0, borderLeft: `4px solid ${t.accent}` }}>
           ◈ Map view
         </button>
         <CodesCard />

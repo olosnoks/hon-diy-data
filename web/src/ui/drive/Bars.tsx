@@ -1,7 +1,11 @@
 /**
- * F2 bars: rpm vs idle target, and the launch margin: rpm − idle target on a
- * −300…+700 rpm scale, red below −150, yellow −150…0 (desktop tiles.py IdleBar
- * "launch"), with the low of the last launch under it.
+ * F2 bars, as two panels in the Map view's look (accent rail, cut corner, a
+ * big mono readout over a thin bar): rpm vs idle target, and the launch
+ * margin: rpm − idle target on a −300…+700 rpm scale, red below −150, yellow
+ * −150…0 (desktop tiles.py IdleBar "launch"), with the low of the last launch
+ * under it. The bar fills from the target to the rpm; a readout in a warning
+ * or an alarm fills with its colour and gets its shape (triangle, octagon);
+ * no fresh rpm hatches the bar.
  */
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { useSession } from '../../core/session';
@@ -9,21 +13,54 @@ import { FONTS, type Theme } from '../theme';
 import { formatNumber } from '../shell/format';
 import { useTheme } from '../shell/useTheme';
 import { idleFrac, IDLE_HI, IDLE_LO, STALL_ZONE } from '../live/IdleBar';
+import { hatch } from '../live/marks';
+import { INK, levelColours, panelStyle, TYPE, useChrome, type Level } from '../kit';
 import { LAUNCH0, LAUNCH_HI, LAUNCH_LO, LAUNCH_RED, signedRpm, stepLaunch, type LaunchState } from './launch';
 
 const fresh = (s: ReturnType<typeof useSession.getState>, n: string) => (s.channels[n]?.fresh ? s.channels[n]!.value : null);
 
-function Frame({ t, title, right, rightColor, children, foot, under, testid }: {
-  t: Theme; title: string; right: string; rightColor?: string; children: ReactNode; foot: ReactNode; under?: ReactNode; testid: string;
-}) {
+/** Warn = triangle, alarm = octagon (the shape beside a filled readout; the words say the rest). */
+function Shape({ level, size, color }: { level: 1 | 2; size: number; color: string }) {
   return (
-    <section data-testid={testid} style={{ flex: '1 1 0', minWidth: 0, border: `2px solid ${t.rule}`, background: t.panel, padding: '8px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-        <span data-testid={`${testid}-title`} style={{ fontSize: 15, fontWeight: 800 }}>{title}</span>
-        <span data-testid={`${testid}-readout`} style={{ fontFamily: FONTS.mono, fontSize: 20, fontWeight: 700, color: rightColor ?? t.fg }}>{right}</span>
+    <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" style={{ flexShrink: 0, alignSelf: 'center' }}>
+      {level === 2 ? <polygon points="5,0 11,0 16,5 16,11 11,16 5,16 0,11 0,5" fill={color} /> : <polygon points="8,0 16,15 0,15" fill={color} />}
+    </svg>
+  );
+}
+
+/** A dimmed band of the bar's bed (the tach's shift and red bands): from..to are 0..1. */
+function Band({ from, to, color }: { from: number; to: number; color: string }) {
+  return <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${from * 100}%`, width: `${(to - from) * 100}%`, background: color, opacity: 0.45 }} />;
+}
+
+/** The lit part of the bar: from the target (`zero`) to the value, both 0..1. */
+function Fill({ zero, frac, color }: { zero: number; frac: number; color: string }) {
+  return <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${Math.min(zero, frac) * 100}%`, width: `${Math.abs(frac - zero) * 100}%`, background: color }} />;
+}
+
+/** A line across the bar at `frac` (the target, the last launch's low). */
+function Tick({ frac, color, title }: { frac: number; color: string; title?: string }) {
+  return <div title={title} style={{ position: 'absolute', left: `calc(${frac * 100}% - 2px)`, top: -5, bottom: -5, width: 4, background: color }} />;
+}
+
+function Frame({ t, title, right, level = 0, stale, children, foot, under, testid }: {
+  t: Theme; title: string; right: string; level?: Level; stale?: boolean; children: ReactNode; foot: ReactNode; under?: ReactNode; testid: string;
+}) {
+  const ch = useChrome();
+  const c = levelColours(t, level, 'transparent');
+  const size = ch.touch ? TYPE.value : 24;
+  return (
+    <section data-testid={testid} data-level={level || undefined}
+      style={{ ...panelStyle(t, { rail: level === 2 ? t.alarm : level === 1 ? t.warn : undefined }), flex: '1 1 0', padding: `${ch.pad}px 16px ${ch.pad}px 12px`, display: 'flex', flexDirection: 'column', gap: 7 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, minWidth: 0 }}>
+        <span data-testid={`${testid}-title`} style={{ fontSize: TYPE.label, fontWeight: 800, letterSpacing: '0.07em', textTransform: 'uppercase', color: t.fg2, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
+        <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexShrink: 0, padding: level ? '1px 8px' : undefined, background: level ? c.bg : undefined, color: c.ink }}>
+          {level > 0 && <Shape level={level as 1 | 2} size={Math.round(size * 0.6)} color={c.ink} />}
+          <span data-testid={`${testid}-readout`} style={{ fontFamily: FONTS.mono, fontSize: size, fontWeight: 800, lineHeight: 1.05, letterSpacing: '-0.03em', whiteSpace: 'nowrap' }}>{right}</span>
+        </span>
       </div>
-      <div style={{ position: 'relative', height: 26, background: t.sunk, border: `2px solid ${t.rule}` }}>{children}</div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: FONTS.mono, fontSize: 12, color: t.fg2, fontWeight: 500 }}>{foot}</div>
+      <div data-stale={stale || undefined} style={{ position: 'relative', height: ch.touch ? 14 : 12, margin: '5px 0', flexShrink: 0, background: stale ? hatch(t.line, t.sunk) : t.line }}>{children}</div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: FONTS.mono, fontSize: TYPE.label, color: t.fg2, fontWeight: 600 }}>{foot}</div>
       {under}
     </section>
   );
@@ -35,12 +72,15 @@ export function IdleTargetBar() {
   const target = useSession((s) => fresh(s, 'idle_target'));
   const diff = rpm !== null && target !== null ? Math.round(rpm) - Math.round(target) : null;
   const right = `${rpm === null ? '---' : Math.round(rpm)} / ${target === null ? '---' : Math.round(target)}${diff === null ? '' : ` · ${formatNumber(diff, 0, true)}`}`;
+  // the engine is turning under the stall line (live/IdleBar)
+  const inZone = rpm !== null && rpm > 50 && rpm < STALL_ZONE;
   return (
-    <Frame t={t} testid="drive-idle-bar" title="RPM vs idle target" right={right}
+    <Frame t={t} testid="drive-idle-bar" title="RPM vs idle target" right={right} level={inZone ? 1 : 0} stale={rpm === null}
       foot={<><span>{IDLE_LO}</span><span>yellow = stall zone</span><span>{IDLE_HI}</span></>}>
-      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${idleFrac(STALL_ZONE) * 100}%`, background: t.warn }} />
-      {target !== null && <div style={{ position: 'absolute', left: `calc(${idleFrac(target) * 100}% - 2px)`, top: -5, bottom: -5, width: 4, background: t.fg2 }} />}
-      {rpm !== null && <div style={{ position: 'absolute', left: `calc(${idleFrac(rpm) * 100}% - 7px)`, top: 4, width: 14, height: 14, background: t.accent }} />}
+      <Band from={0} to={idleFrac(STALL_ZONE)} color={t.warn} />
+      {rpm !== null && target !== null && <Fill zero={idleFrac(target)} frac={idleFrac(rpm)} color={inZone ? t.warn : t.accent} />}
+      {target !== null && <Tick frac={idleFrac(target)} color={t.fg2} />}
+      {rpm !== null && <div style={{ position: 'absolute', left: `calc(${idleFrac(rpm) * 100}% - 4px)`, top: -6, bottom: -6, width: 8, boxSizing: 'border-box', background: t.fg, border: `1px solid ${INK}` }} />}
     </Frame>
   );
 }
@@ -100,24 +140,29 @@ export function LaunchMarginBar() {
   const target = useSession((s) => fresh(s, 'idle_target'));
   const launch = useLaunch();
   const margin = rpm !== null && target !== null ? Math.round(rpm) - Math.round(target) : null;
-  const zone = margin === null ? '' : margin < LAUNCH_RED ? 'alarm' : margin < 0 ? 'warn' : '';
+  const level: Level = margin === null ? 0 : margin < LAUNCH_RED ? 2 : margin < 0 ? 1 : 0;
   const right = margin === null ? '---' : `${signedRpm(margin)} rpm`;
   const low = launch.last;
   const lowMargin = low !== null && low > 0 && target !== null ? low - target : null;
+  const stalled = low === 0;
   return (
-    <Frame t={t} testid="launch-margin" title="Launch margin" right={right}
-      rightColor={zone === 'alarm' ? t.alarm : zone === 'warn' ? t.warn : undefined}
+    <Frame t={t} testid="launch-margin" title="Launch margin" right={right} level={level} stale={margin === null}
       foot={<><span>{signedRpm(LAUNCH_LO)}</span><span>target</span><span>{signedRpm(LAUNCH_HI)}</span></>}
-      under={<div data-testid="launch-low" style={{ fontFamily: FONTS.mono, fontSize: 13, fontWeight: 700, color: low === 0 ? t.alarm : t.fg }}>{launchLowText(low)}</div>}>
-      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${mFrac(LAUNCH_RED) * 100}%`, background: t.alarm }} />
-      <div style={{ position: 'absolute', left: `${mFrac(LAUNCH_RED) * 100}%`, top: 0, bottom: 0, width: `${(mFrac(0) - mFrac(LAUNCH_RED)) * 100}%`, background: t.warn }} />
-      <div style={{ position: 'absolute', left: `calc(${mFrac(0) * 100}% - 2px)`, top: -5, bottom: -5, width: 4, background: t.fg2 }} />
-      {lowMargin !== null && (
-        <div title="last launch low" style={{ position: 'absolute', left: `calc(${mFrac(lowMargin) * 100}% - 2px)`, top: -5, bottom: -5, width: 4, background: t.livePoint }} />
-      )}
+      under={(
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, alignSelf: 'flex-start', maxWidth: '100%', padding: stalled ? '1px 8px' : undefined,
+          background: stalled ? t.alarm : undefined, color: stalled ? t.onAlarm : t.fg }}>
+          {stalled && <Shape level={2} size={13} color={t.onAlarm} />}
+          <span data-testid="launch-low" style={{ fontFamily: FONTS.mono, fontSize: TYPE.body, fontWeight: 800, whiteSpace: 'nowrap' }}>{launchLowText(low)}</span>
+        </div>
+      )}>
+      <Band from={0} to={mFrac(LAUNCH_RED)} color={t.alarm} />
+      <Band from={mFrac(LAUNCH_RED)} to={mFrac(0)} color={t.warn} />
+      {margin !== null && <Fill zero={mFrac(0)} frac={mFrac(margin)} color={level === 2 ? t.alarm : level === 1 ? t.warn : t.accent} />}
+      <Tick frac={mFrac(0)} color={t.fg2} />
+      {lowMargin !== null && <Tick frac={mFrac(lowMargin)} color={t.livePoint} title="last launch low" />}
       {margin !== null && (
-        <div data-testid="launch-marker" style={{ position: 'absolute', left: `calc(${mFrac(margin) * 100}% - 7px)`, top: 4, width: 14, height: 14, boxSizing: 'border-box',
-          background: margin < 0 ? t.bg : t.accent, border: margin < 0 ? `2px solid ${t.fg}` : 0 }} />
+        <div data-testid="launch-marker" style={{ position: 'absolute', left: `calc(${mFrac(margin) * 100}% - 4px)`, top: -6, bottom: -6, width: 8, boxSizing: 'border-box',
+          background: margin < 0 ? t.bg : t.fg, border: margin < 0 ? `2px solid ${t.fg}` : `1px solid ${INK}` }} />
       )}
     </Frame>
   );
